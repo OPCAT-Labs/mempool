@@ -1,6 +1,7 @@
 const express = require('express');
 const { createProxyMiddleware } = require('http-proxy-middleware');
 const path = require('path');
+const fs = require('fs');
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -13,11 +14,76 @@ const TRACKER_API = process.env.TRACKER_API || 'http://157.245.154.198:3000';
 const distFolder = path.join(__dirname, 'dist/mempool/browser');
 const defaultLang = 'en-US';
 
+// Optional same-origin mount of the other OP_CAT network (R3700 frontend):
+// with OPCAT_PEER_ORIGIN set, this host also serves the peer network under
+// /<peer>/ (e.g. /zh/testnet/ on the mainnet host) and proxies /<peer>/api/*
+// and /<peer>/api/v1/ws to the peer explorer. Unset = one network per host,
+// and the frontend links to the other host instead.
+const HOST_NETWORK = (process.env.OPCAT_DEFAULT_NETWORK || process.env.MEMPOOL_NETWORK) === 'testnet' ? 'testnet' : 'mainnet';
+const PEER_NETWORK = HOST_NETWORK === 'testnet' ? 'mainnet' : 'testnet';
+const PEER_ORIGIN = process.env.OPCAT_PEER_ORIGIN || '';
+
 console.log(`[server] Starting simple Express server...`);
 console.log(`[server] Serving files from: ${distFolder}`);
 console.log(`[server] Backend API: ${BACKEND_API}`);
 console.log(`[server] Electrs API: ${ELECTRS_API}`);
 console.log(`[server] Tracker API: ${TRACKER_API}`);
+console.log(`[server] Network: ${HOST_NETWORK}, peer mount: ${PEER_ORIGIN ? `/${PEER_NETWORK}/ -> ${PEER_ORIGIN}` : 'off'}`);
+
+// ======================
+// Peer network mount (optional)
+// ======================
+
+let peerProxy = null;
+if (PEER_ORIGIN) {
+  peerProxy = createProxyMiddleware({
+    target: PEER_ORIGIN,
+    changeOrigin: true,
+    pathRewrite: { [`^/${PEER_NETWORK}/`]: '/' },
+    onProxyReq: (proxyReq) => {
+      proxyReq.removeHeader('cookie');
+      proxyReq.removeHeader('authorization');
+    },
+  });
+
+  const configFile = path.join(distFolder, 'resources/config.js');
+  const baseConfig = fs.existsSync(configFile) ? fs.readFileSync(configFile, 'utf8') : 'window.__env = window.__env || {};\n';
+  const withEnv = (config, env) => config + '\nObject.assign(window.__env, ' + JSON.stringify(env) + ');\n';
+  const hostConfig = withEnv(baseConfig, { OPCAT_DEFAULT_NETWORK: HOST_NETWORK });
+  const peerConfig = withEnv(baseConfig.replace(/window\.__env\.ROOT_NETWORK\s*=\s*[^;]*;/, ''), {
+    ROOT_NETWORK: PEER_NETWORK,
+    OPCAT_DEFAULT_NETWORK: HOST_NETWORK,
+    SERVICES_API: '/api/v1/services',
+    ...(PEER_NETWORK === 'testnet' ? { HISTORICAL_PRICE: false, ACCELERATOR_BUTTON: false } : {}),
+  });
+  const sendConfig = (config) => (req, res) => {
+    res.type('application/javascript').set('Cache-Control', 'no-store').send(config);
+  };
+  app.get('/resources/config.js', sendConfig(hostConfig));
+  app.get(`/${PEER_NETWORK}/resources/config.js`, sendConfig(peerConfig));
+
+  // Peer API (incl. /api/tracker and /api/v1/*): read-only plus the bulk
+  // txid lookup. Transaction broadcasts are never forwarded to the peer.
+  app.use(`/${PEER_NETWORK}/api`, (req, res, next) => {
+    const bulk = req.method === 'POST' && req.path === '/v1/txs/bulk';
+    if (!bulk && req.method !== 'GET' && req.method !== 'HEAD') {
+      return res.sendStatus(405);
+    }
+    return peerProxy(req, res, next);
+  });
+
+  // Pages and static files under /<peer>/ or /<lang>/<peer>/ are the same
+  // build; strip the segment and remember the mount for the HTML shell.
+  const mountPattern = new RegExp(`^(/[a-z]{2}(?:-[A-Z]{2})?)?/${PEER_NETWORK}(?=/|$)`);
+  app.use((req, res, next) => {
+    const match = req.path.match(mountPattern);
+    if (match) {
+      res.locals.mount = PEER_NETWORK;
+      req.url = (match[1] || '') + (req.path.slice(match[0].length) || '/') + req.url.slice(req.path.length);
+    }
+    next();
+  });
+}
 
 // ======================
 // API Proxy Configuration
@@ -187,26 +253,29 @@ app.use('/resources', express.static(path.join(distFolder, 'resources'), {
 }));
 
 // Serve static files for each language
-const supportedLanguages = [
-  'ar', 'bg', 'bs', 'cs', 'da', 'de', 'et', 'el', 'es', 'eo', 'eu', 'fa',
-  'fr', 'gl', 'ko', 'hr', 'id', 'it', 'he', 'ka', 'lv', 'lt', 'hu', 'mk',
-  'ms', 'nl', 'ja', 'nb', 'nn', 'pl', 'pt', 'pt-BR', 'ro', 'ru', 'sk', 'sl',
-  'sr', 'sh', 'fi', 'sv', 'th', 'tr', 'uk', 'vi', 'zh', 'hi', 'en-US'
-];
+const supportedLanguages = ['zh', 'en-US', 'fr', 'ru', 'es', 'ar', 'ja', 'ko'];
+
+// HTML is served by the fallback below (no-cache); content-hashed JS/CSS can
+// be cached for a long time, everything else for 10 minutes.
+const fingerprint = /\.[a-f0-9]{16}\.(?:js|css)$/;
+const staticOptions = {
+  maxAge: '10m',
+  index: false,
+  setHeaders: (res, filePath) => {
+    if (fingerprint.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+  },
+};
 
 // Serve language-specific static files
 supportedLanguages.forEach(lang => {
   const langPath = path.join(distFolder, lang);
-  app.use(`/${lang}`, express.static(langPath, {
-    maxAge: '10m',
-  }));
+  app.use(`/${lang}`, express.static(langPath, staticOptions));
 });
 
 // Serve static files from default language (for root-level assets)
-app.use(express.static(path.join(distFolder, defaultLang), {
-  maxAge: '10m',
-  index: false, // Don't serve index.html here
-}));
+app.use(express.static(path.join(distFolder, defaultLang), staticOptions));
 
 // Static API docs
 app.get(['/api', '/api/'], (req, res) => {
@@ -220,16 +289,27 @@ app.get('*', (req, res) => {
   if (ext && ext !== '.html') {
     return res.status(404).send('File not found');
   }
-  // Try to determine language from URL or use default
-  const urlLang = supportedLanguages.find(lang => req.path.startsWith(`/${lang}`));
-  const lang = urlLang || defaultLang;
+  // Determine language from the first path segment or use default
+  const urlLang = req.path.split('/')[1];
+  const lang = supportedLanguages.includes(urlLang) ? urlLang : defaultLang;
 
   const indexPath = path.join(distFolder, lang, 'index.html');
-  res.sendFile(indexPath, (err) => {
+  fs.readFile(indexPath, 'utf8', (err, html) => {
     if (err) {
       console.error(`[server] Error serving ${indexPath}:`, err.message);
-      res.status(404).sendFile(path.join(distFolder, defaultLang, 'index.html'));
+      return res.status(404).send('Not found');
     }
+    const mount = res.locals.mount;
+    if (mount) {
+      html = html.replace(/<base href="([^"]*)">/, `<base href="$1${mount}/">`)
+        .replace('src="/resources/config.js"', `src="/${mount}/resources/config.js"`);
+    }
+    if ((mount || HOST_NETWORK) === 'testnet') {
+      html = html.replaceAll('mempool.opcatlabs.io', 'testnet.opcatlabs.io')
+        .replaceAll('Explore OP_CAT Layer blocks', 'Explore OP_CAT Layer testnet blocks')
+        .replace('name="twitter:title" content="OP_CAT Layer Explorer"', 'name="twitter:title" content="Testnet · OP_CAT"');
+    }
+    res.set('Cache-Control', 'no-cache').type('html').send(html);
   });
 });
 
@@ -250,7 +330,11 @@ const server = app.listen(PORT, () => {
 // Handle WebSocket upgrade — route each upgrade to exactly one proxy
 server.on('upgrade', (req, socket, head) => {
   console.log(`[server] WebSocket upgrade request: ${req.url}`);
-  if (req.url.startsWith('/api/v1/ws')) {
+  if (peerProxy && req.url.startsWith(`/${PEER_NETWORK}/api/v1/ws`)) {
+    delete req.headers.cookie;
+    delete req.headers.authorization;
+    peerProxy.upgrade(req, socket, head);
+  } else if (req.url.startsWith('/api/v1/ws')) {
     wsV1Proxy.upgrade(req, socket, head);
   } else if (req.url.startsWith('/ws')) {
     wsProxy.upgrade(req, socket, head);
