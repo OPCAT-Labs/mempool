@@ -101,17 +101,21 @@ app.use('/api/tracker', createProxyMiddleware({
   },
 }));
 
-// 2. Testnet API - /testnet/api/ -> BACKEND_API/api/v1/
-app.use('/testnet/api', createProxyMiddleware({
-  target: BACKEND_API,
-  changeOrigin: true,
-  pathRewrite: {
-    '^/testnet/api': '/api/v1',
-  },
-  onProxyReq: (proxyReq, req, res) => {
-    console.log(`[proxy] Testnet: ${req.method} ${req.url} -> ${BACKEND_API}/api/v1${req.path.replace('/testnet/api', '')}`);
-  },
-}));
+// 2. Testnet API - /testnet/api/ -> BACKEND_API/api/v1/ (legacy, all methods)
+// Skipped when the peer mount serves /testnet/api (mainnet host with
+// OPCAT_PEER_ORIGIN set); that route is read-only and goes to the peer.
+if (!(peerProxy && PEER_NETWORK === 'testnet')) {
+  app.use('/testnet/api', createProxyMiddleware({
+    target: BACKEND_API,
+    changeOrigin: true,
+    pathRewrite: {
+      '^/testnet/api': '/api/v1',
+    },
+    onProxyReq: (proxyReq, req, res) => {
+      console.log(`[proxy] Testnet: ${req.method} ${req.url} -> ${BACKEND_API}/api/v1${req.path.replace('/testnet/api', '')}`);
+    },
+  }));
+}
 
 // 3. Address UTXO endpoint - /api/address/.*/utxo -> ELECTRS_API
 app.use(/^\/api\/address\/.*\/utxo$/, createProxyMiddleware({
@@ -304,7 +308,8 @@ app.get('*', (req, res) => {
       html = html.replace(/<base href="([^"]*)">/, `<base href="$1${mount}/">`)
         .replace('src="/resources/config.js"', `src="/${mount}/resources/config.js"`);
     }
-    if ((mount || HOST_NETWORK) === 'testnet') {
+    const isTestnet = mount ? mount === 'testnet' : HOST_NETWORK === 'testnet';
+    if (isTestnet) {
       html = html.replaceAll('mempool.opcatlabs.io', 'testnet.opcatlabs.io')
         .replaceAll('Explore OP_CAT Layer blocks', 'Explore OP_CAT Layer testnet blocks')
         .replace('name="twitter:title" content="OP_CAT Layer Explorer"', 'name="twitter:title" content="Testnet · OP_CAT"');
@@ -333,6 +338,8 @@ server.on('upgrade', (req, socket, head) => {
   if (peerProxy && req.url.startsWith(`/${PEER_NETWORK}/api/v1/ws`)) {
     delete req.headers.cookie;
     delete req.headers.authorization;
+    // Strip the /<peer> prefix here instead of relying on pathRewrite during upgrade
+    req.url = req.url.slice(PEER_NETWORK.length + 1);
     peerProxy.upgrade(req, socket, head);
   } else if (req.url.startsWith('/api/v1/ws')) {
     wsV1Proxy.upgrade(req, socket, head);

@@ -98,7 +98,8 @@ jobs:
           cp rust/gbt/gbt.linux-x64-gnu.node backend/rust-gbt/
 
       # Build Frontend
-      # The frontend (Angular 17, R3700) is built and unit-tested on Node 22
+      # The frontend (Angular 17, R3700) is built and unit-tested on Node 22.
+      # Node stays on 22 for all remaining steps of this job (backend was built above on NODE_VERSION).
       - name: Setup Node.js for frontend
         uses: actions/setup-node@v4
         with:
