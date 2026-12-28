@@ -6,29 +6,13 @@ import { Router, ActivatedRoute } from '@angular/router';
 })
 export class StorageService {
   constructor(private router: Router, private route: ActivatedRoute) {
-    this.setDefaultValueIfNeeded('graphWindowPreference', '2h');
-    this.setDefaultValueIfNeeded('miningWindowPreference', '1w');
-  }
-
-  setDefaultValueIfNeeded(key: string, defaultValue: string) {
-    const graphWindowPreference: string = this.getValue(key);
-    const fragment = window.location.hash.replace('#', '');
-
-    if (graphWindowPreference === null) { // First visit to mempool.space
-      if (window.location.pathname.includes('graphs') && key === 'graphWindowPreference' ||
-        window.location.pathname.includes('pools') && key === 'miningWindowPreference'
-      ) {
-        this.setValue(key, fragment ? fragment : defaultValue);
-      } else {
-        this.setValue(key, defaultValue);
-      }
-    } else if (window.location.pathname.includes('graphs') && key === 'graphWindowPreference' ||
-      window.location.pathname.includes('pools') && key === 'miningWindowPreference'
-    ) {
-      // Visit a different graphs#fragment from last visit
-      if (fragment !== null && graphWindowPreference !== fragment) {
-        this.setValue(key, fragment);
-      }
+    // Each chart validates its URL fragment. Opening a chart without a
+    // fragment must not clear the saved range or change another chart's range.
+    if (!this.getValue('graphWindowPreference')) {
+      this.setValue('graphWindowPreference', '2h');
+    }
+    if (!this.getValue('miningWindowPreference')) {
+      this.setValue('miningWindowPreference', '1w');
     }
   }
 

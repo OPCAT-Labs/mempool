@@ -1,0 +1,119 @@
+<section>
+  <header><b i18n="@@wave.sky.day">24-hour block map</b>
+    <div class="actions">
+      <button type="button" class="zone" [attr.aria-pressed]="local" (click)="local=!local">
+        @if (local) { <span i18n="@@polish27.day.zone">Local time</span> } @else { UTC }
+      </button>
+      <button type="button" class="more" [attr.aria-expanded]="expanded" (click)="expanded=!expanded" i18n="@@polish27.day.inspect">Find &amp; export</button>
+    </div>
+  </header>
+  <div class="overview">
+    <span>{{ timeline.length | number }} {{ unit }}</span>
+    <span><span i18n="@@polish27.day.windows">Periods with data</span> {{periods}} / 96</span>
+    <span><span i18n="@@polish27.day.coverage">Known fees</span> {{covered | number}} / {{timeline.length | number}}</span>
+  </div>
+  @if (incomplete) {
+    <div class="warn" i18n="@@polish27.day.partial">Gaps or grouped heights. Counts represent available samples only.</div>
+  }
+  @if (expanded) {
+    <div class="inspect">
+      <div class="entry">
+        <input #field type="text" inputmode="numeric" autocapitalize="off" spellcheck="false" autocomplete="off"
+          aria-label="Block height" i18n-aria-label="@@polish27.day.height" placeholder="Block height" i18n-placeholder="@@polish27.day.height"
+          [attr.aria-invalid]="missing" [value]="query" (input)="query=field.value; missing=false"
+          (keydown.enter)="!$any($event).isComposing && locate()" (keydown.escape)="query=''; missing=false; $event.stopPropagation()">
+        <button type="button" class="locate" (click)="locate()" i18n="@@polish27.day.locate">Locate</button>
+      </div>
+      <div class="downloads">
+        <button type="button" [disabled]="!cells[active]?.samples.length" class="csv-period" (click)="download(false)">15 min · CSV ↓</button>
+        <button type="button" class="csv-day" [disabled]="!timeline.length" (click)="download(true)">24 h · CSV ↓</button>
+      </div>
+    </div>
+    @if (missing) { <div class="warn" role="status" i18n="@@polish27.day.missing">No exact height in this window. Try another height.</div> }
+  }
+  <div class="toolbar">
+    <div class="modes">
+      <button type="button" [attr.aria-pressed]="!showFees" (click)="showFees=false">
+        @if (incomplete) { <span i18n="@@polish27.day.sampleCount">Samples</span> }
+        @else { <span i18n="@@polish27.day.blockCount">Blocks</span> }
+      </button>
+      @if(hasFees) {<button type="button" class="mode-fees" [attr.aria-pressed]="showFees" (click)="showFees=true" i18n="@@wave.sky.byFee">Fees · sat</button>}
+    </div>
+    <div class="steps">
+      <button type="button" class="find-peak" (click)="findPeak()" i18n="@@wave.sky.peak">Peak ↗</button>
+      <button type="button" class="low" (click)="findPeak(true)" i18n="@@polish27.day.low">Low ↘</button>
+      <button type="button" class="latest" (click)="choose(95)" i18n="@@polish27.day.latest">Latest</button>
+    </div>
+  </div>
+  <div class="key">
+    <small>15 min</small>
+    <small class="ramp" [class.fee]="showFees"><span>{{ showFees ? '0 sat' : '0' }}</span><i aria-hidden="true"></i><span>{{(showFees ? peakReading : max) | number}}{{showFees ? ' sat' : ''}}</span></small>
+    <small class="gap"><i aria-hidden="true"></i><span i18n="@@wave.sky.none">No samples</span></small>
+    @if (showFees && covered !== timeline.length) {<small class="unknown"><i aria-hidden="true">?</i><span i18n="@@polish27.day.unknown">Missing fee</span></small>}
+  </div>
+  @if(showFees || max >= 100) { <small class="exact-note" i18n="@@polish27.day.scale">Brighter tiles indicate higher values. Select a tile to see the exact figure.</small> }
+  <div #area class="minutes" [class.amber]="showFees" dir="ltr">
+    @for(cell of cells; track cell.end) {
+      <button type="button" (click)="choose($index)" [attr.tabindex]="active===$index?0:-1" (keydown)="move($event,area,$index)"
+        [attr.aria-label]="(cell.end*1000 | date:'MMM d HH:mm:ss':zone)+(local ? ' · ' : ' UTC · ')+(showFees ? ((total(cell) ?? '—')+' sat') : (cell.samples.length+' '+unit))" [attr.aria-pressed]="active === $index"
+        [class.blank]="!cell.samples.length" [class.no-fee]="showFees && cell.samples.length && total(cell)===null"
+        [class.baseline]="base === cell" [class.dim]="(showFees ? (total(cell) ?? 0)/feePeak : cell.samples.length / max) < 0.46" [attr.data-count]="cell.samples.length" [title]="(cell.end*1000 | date:'HH:mm':zone)+(local ? ' · ' : ' UTC · ')+cell.samples.length+' '+unit+(showFees && cell.samples.length ? ' · '+((total(cell)|number) ?? '—')+' sat' : '')"
+        [style.--shade]="showFees ? (total(cell) ?? 0)/feePeak : cell.samples.length / max">@if(cell.samples.length) {
+          @if(showFees && total(cell) === null) { ? }
+          @else { <span [class.long]="showFees ? total(cell) >= 100 : cell.samples.length >= 100">{{showFees ? total(cell) : cell.samples.length}}</span> }
+        }</button>
+    }
+  </div>
+  <footer><span>−24h</span><span>−18h</span><span>−12h</span><span>−6h</span><span>{{cells[95].end*1000|date:'HH:mm':zone}}{{local ? ' ' : ' UTC'}}</span></footer>
+  @if(cells[active]; as cell) {
+    <div class="seek">
+      <button class="earlier" type="button" [disabled]="adjacent(-1)<0" (click)="choose(adjacent(-1))" aria-label="Previous populated period" i18n-aria-label="@@polish27.day.prev">‹</button>
+      <time dir="ltr">{{(cell.end-899)*1000|date:'MM-dd HH:mm:ss':zone}} – {{cell.end*1000|date:'MM-dd HH:mm:ss':zone}} {{local ? (cell.end*1000|date:'ZZZZZ') : 'UTC'}}</time>
+      <button class="later" type="button" [disabled]="adjacent(1)<0" (click)="choose(adjacent(1))" aria-label="Next populated period" i18n-aria-label="@@polish27.day.next">›</button>
+    </div>
+    <div class="sample-info" aria-live="polite">
+      @if(cell.samples.length) {
+        <span dir="ltr">#{{cell.samples[0].avgHeight}} – #{{cell.samples[cell.samples.length-1].avgHeight}}</span>
+        <span>{{cell.samples.length}} {{unit}}</span>
+        @if(hasFees) {<b>{{(total(cell)|number) ?? '—'}} sat</b>}
+        @if (!base) {<button type="button" class="hold-time" (click)="base=cell" i18n="@@wave.sky.compare">Compare from here</button>}
+        @if(canInspect) {<button type="button" class="expand-period" [attr.aria-expanded]="detail" (click)="detail=!detail" i18n="@@wave.sky.split">Per block</button>}
+        @if(!incomplete) {<button type="button" class="replay-open" [attr.aria-expanded]="replay" (click)="replay=!replay" i18n="@@pulse.sky.replay">▶ Replay</button>}
+        @if (exact(cell.samples[cell.samples.length-1].avgHeight)) {<button type="button" class="jump" (click)="visit.emit(cell.samples[cell.samples.length-1].avgHeight)" i18n="@@wave.sky.inspect">Open last block ↓</button>}
+      } @else { <span i18n="@@wave.sky.none">No samples</span> }
+    </div>
+    @if(replay && cell.samples.length) {
+     <button class="film-period" type="button" [attr.aria-pressed]="periodOnly" (click)="periodOnly=!periodOnly">
+       @if(periodOnly){<span i18n="@@pulse.sky.whole">Return to full day</span>}
+       @else {<span i18n="@@pulse.sky.period">Replay just these 15 minutes</span>}
+     </button>
+     <app-block-replay [timeline]="timeline" [feesAvailable]="hasFees" [local]="local" (visit)="visit.emit($event)" [rows]="periodOnly?cell.samples:timeline" [fullPeak]="dayPeak" [end]="cell.samples[cell.samples.length-1].avgHeight"></app-block-replay>
+    }
+    @if(detail && canInspect) {
+      <div class="period-bars" dir="ltr">
+        @for(sample of cell.samples; track $index) {
+          <button type="button" [disabled]="!exact(sample.avgHeight)" [attr.data-fee]="sample.avgFees" [class.focused]="cursor===$index"
+            (mouseenter)="cursor=$index" (focus)="cursor=$index" (click)="exact(sample.avgHeight) && visit.emit(sample.avgHeight)" [class.unknown-value]="sample.avgFees===null"
+            [attr.aria-label]="'#'+sample.avgHeight+' · '+(sample.avgFees ?? '—')+' sat'">
+            <i [style.height.%]="100 * sample.avgFees / scale(cell)"></i>
+          </button>
+        }
+      </div>
+      @if(cell.samples[cursor]; as item) {
+        <div class="subread" dir="ltr">#{{item.avgHeight}} · {{item.timestamp*1000|date:'HH:mm:ss':zone}}{{local ? ' ' : ' UTC'}} · {{(item.avgFees|number) ?? '—'}} sat</div>
+      }
+    }
+    @if (base) {
+      <div class="difference">
+        <span i18n="@@wave.sky.base">Relative to interval ending</span>
+        <b>{{base.end*1000 | date:'MMM d HH:mm':zone}}{{local ? ' ' : ' UTC'}}</b>
+        @if(cell.samples.length) {
+        <span dir="ltr">{{cell.samples.length > base.samples.length ? '+' : ''}}{{cell.samples.length-base.samples.length}} {{unit}}</span>
+        @if(hasFees) {<span dir="ltr">{{changeInFees(cell)>0 ? '+' : ''}}{{(changeInFees(cell)|number) ?? '—'}} sat</span>}
+        }
+        <button type="button" class="base-return" (click)="choose(cells.indexOf(base))" i18n="@@polish27.day.return">View baseline</button>
+        <button type="button" class="hold-time" (click)="base=null" i18n="@@wave.sky.clear">End comparison</button>
+      </div>
+    }
+  }
+</section>

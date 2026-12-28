@@ -1,0 +1,121 @@
+:host { display:block; min-width:0; }
+.packet-pair {
+  --a:#8ceedd;
+  --b:#cfb4ff;
+  --warm:#ffd28e;
+  --muted:#aec1da;
+  margin:16px auto;
+  max-width:980px;
+  overflow-wrap:anywhere;
+  font:14px/1.45 system-ui,sans-serif;
+}
+.packet-common { display:flex; gap:18px; align-items:center; }
+.packet-title { display:flex; gap:6px 16px; align-items:baseline; flex-wrap:wrap; }
+.packet-name { width:100%; font:bold clamp(18px,2.1vw,28px)/1.24 system-ui; letter-spacing:-.03em; color:white; }
+.packet-frame { flex:none; }
+.packet-common strong { color:var(--a); }
+.packet-size { font:13px monospace; color:var(--muted); }
+.packet-frame {
+  overflow:hidden; width:116px; aspect-ratio:1; border-radius:8px;
+  background:radial-gradient(ellipse at 50% 32%,#576784,#24364f 85%);
+}
+.packet-image { display:block; width:100%; height:100%; object-fit:contain; }
+.packet-rails { display:grid; gap:9px; }
+.packet-rail {
+  --ink:var(--a);
+  display:flex; align-items:center; gap:12px;
+  font:13px monospace;
+  color:var(--ink);
+}
+.packet-rail:last-child { --ink:var(--b); }
+.packet-length { color:#dbe9ff; }
+.packet-summary { display:flex; flex-wrap:wrap; gap:5px 18px; margin:12px 0; }
+.packet-count { color:var(--warm); }
+.packet-equal { color:var(--a); }
+.packet-bounds { font-size:13px; display:flex; gap:5px 14px; flex-wrap:wrap; margin:8px 0; color:var(--muted); }
+.packet-bounds bdi { color:var(--warm); }
+.packet-edge, .packet-before { font-size:13px; }
+.packet-before { color:var(--warm); }
+.packet-band { display:flex; flex:1; min-width:0; gap:2px; height:30px; align-items:center; }
+.packet-band i { flex:1; min-width:0; background:#59708b; height:6px; border-radius:2px; }
+.packet-band .changed { height:22px; background:var(--ink); }
+.packet-id { min-width:56px; }
+.packet-length { min-width:72px; text-align:end; }
+@media(max-width:680px) {
+  .packet-rail { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 5px; }
+  .packet-band { grid-column:1/-1; grid-row:2; gap:1px; }
+}
+.packet-band .current { height:100%; background:#fff6cb; box-shadow:0 0 0 1px #ffbc5a; }
+.packet-cursor { display:flex; align-items:center; gap:5px 14px; flex-wrap:wrap; font-size:13px; margin:10px 0; }
+.packet-pointer { color:var(--warm); font:600 14px monospace; }
+.packet-value { color:var(--a); font:14px monospace; }
+.packet-value + .packet-value { color:var(--b); }
+.packet-hex { color:inherit; font:bold 15px monospace; }
+.packet-track { display:grid; grid-template-columns:56px minmax(0,1fr) 72px; align-items:center; gap:12px; }
+.packet-track small { color:var(--muted); font:13px monospace; }
+.packet-to { text-align:end; }
+.packet-slider { width:100%; min-width:0; height:44px; accent-color:var(--warm); cursor:ew-resize; }
+.packet-slider:focus-visible { outline:2px solid var(--a); outline-offset:1px; }
+@media(max-width:680px) { .packet-track { grid-template-columns:40px minmax(0,1fr) 40px; gap:5px; } }
+.packet-diff { color:var(--warm); }
+.packet-same { color:var(--a); }
+.packet-text { color:#f4f7ff; }
+.packet-skip { display:flex; flex-wrap:wrap; gap:6px; margin-inline-start:auto; }
+button {
+  min-height:44px; font:13px system-ui; color:#d9e9ff; border:1px solid #415777;
+  background:#182b45; border-radius:6px; padding:7px 12px;
+  &:enabled:hover { background:#214265; }
+  &:disabled { opacity:.52; }
+}
+button:focus-visible,a:focus-visible { outline:2px solid var(--a); outline-offset:2px; }
+.packet-records { border-top:1px solid #3c506b; padding-top:4px; }
+.packet-record { display:flex; align-items:center; flex-wrap:wrap; gap:0 16px; color:var(--a); font:13px monospace; }
+.packet-record:last-child { color:var(--b); }
+.packet-record a { min-height:44px; color:inherit; display:inline-flex; align-items:center; gap:6px; }
+.packet-record a:hover { text-decoration:underline; }
+.packet-record span { color:#d9e9ff; font:13px system-ui; }
+.packet-trait { color:#fff; }
+.packet-summary b, .packet-mint span, .packet-source span, .packet-height span { margin-inline-end:4px; }
+.packet-edge b { margin-inline-start:5px; }
+.packet-values { font-size:13px; margin-bottom:6px; }
+.packet-values summary { color:#d9e9ff; cursor:pointer; line-height:1.65; padding:11px 0; }
+.packet-values div { display:flex; gap:12px; color:var(--a); font:14px/1.65 monospace; }
+.packet-values div:last-child { color:var(--b); }
+.packet-ascii { min-width:0; font:inherit; color:#bcc8d6; letter-spacing:1px; }
+.packet-ascii span.hot { color:var(--text); font-weight:700; background:#2c405d; }
+.packet-band { container-type:inline-size; cursor:crosshair; }
+@container(min-width:704px) {
+  .packet-band i {
+    color:#111c34; display:grid; place-items:center; font:600 13px monospace;
+    &::before { content:attr(data-char); }
+    &:not(.changed):not(.current) { height:22px; background:#2c405d; color:#d5e3f8; }
+    &:hover { outline:2px solid #ffdfaf; }
+  }
+}
+.packet-values div { --text:var(--a); &:last-child { --text:var(--b); } }
+ .packet-relative { color:var(--muted); font:12px monospace; }
+.packet-switch { display:flex; flex-wrap:wrap; gap:6px; margin:12px 0; }
+.packet-switch button[aria-pressed=true] { background:#163744; color:var(--a); border-color:#528a96; }
+.packet-seeker { display:flex; gap:4px; margin-inline-start:auto; }
+.packet-jump { width:9ch; min-width:0; font:16px monospace; border:1px solid #486283; border-radius:6px;
+  color:#fff; background:#101f36; padding:4px 6px; &::placeholder { color:#b2c1d7; } }
+.packet-limit { width:100%; color:var(--warm); }
+.packet-limitations { color:var(--muted); font-size:12px; margin-top:6px; }
+.packet-record { justify-content:space-between; }
+@media(max-width:680px) {
+  .packet-common { gap:10px; }
+  .packet-frame { width:min(27vw,92px); }
+  .packet-title { gap:3px 9px; }
+  .packet-summary,.packet-bounds { gap:3px 10px; }
+  .packet-cursor { display:grid; grid-template-columns:auto 1fr auto; gap:9px; }
+  .packet-value { grid-row:2; }
+  .packet-cursor>span:nth-child(2) { grid-column:2/-1; }
+  .packet-cursor>b { grid-column:3; grid-row:2; }
+  .packet-skip,.packet-switch,.packet-record { display:grid; width:100%; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
+  .packet-skip,.packet-seeker,.packet-limit { grid-column:1/-1; }
+  .packet-seeker { margin:0; }
+  .packet-jump { flex:1; }
+  .packet-record { font-size:12px; gap:0 7px; }
+  .packet-record a { flex-wrap:wrap; gap:2px 6px; }
+  .packet-record+.packet-record { border-top:1px solid #263850; }
+}

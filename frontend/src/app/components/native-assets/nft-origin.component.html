@@ -1,0 +1,329 @@
+<button type="button" class="read-origin" [attr.aria-expanded]="!!reading$" (click)="reading$ ? reset() : read()">
+  <span i18n="@@origin700.look">Inspect mint source</span>
+  <span aria-hidden="true">{{ reading$ ? '−' : '+' }}</span>
+</button>
+@if (reading$) {
+  @if (reading$ | async; as row) {
+    @if (row.tx; as tx) {
+      @if ({ cross: cross$ | async }; as review) {
+        <section class="origin" [class.showing]="!!image">
+          @if (image) {
+            <figure class="origin-frame">
+              <button
+                type="button"
+                class="expand-file"
+                (click)="zoom.showModal()"
+                aria-label="Enlarge image"
+                i18n-aria-label="@@origin700.zoom"
+              >
+                <img
+                  class="origin-image"
+                  [src]="image"
+                  alt="Embedded NFT image"
+                  i18n-alt="@@origin700.alt"
+                  (error)="image = ''; imageError = true"
+                />
+                <span aria-hidden="true">⤢</span>
+              </button>
+              <dialog #zoom class="origin-zoom" aria-label="Embedded NFT image" i18n-aria-label="@@origin700.alt">
+                <div>
+                  <span dir="ltr"
+                    >CAT721 · #{{ item.localId }} · {{ row.file.size.width }} × {{ row.file.size.height }}</span
+                  >
+                  <button type="button" autofocus (click)="zoom.close()" i18n="@@origin700.close">Close</button>
+                </div>
+                <img [src]="image" alt="Embedded NFT image" i18n-alt="@@origin700.alt" />
+              </dialog>
+              <figcaption class="frame-key" [title]="item.collectionId" dir="ltr">
+                {{ item.collectionId.slice(0, 8) }}…{{ item.collectionId.slice(-6) }} · #{{ item.localId }}
+              </figcaption>
+            </figure>
+          }
+          <div class="origin-record">
+            <div class="mint-source">
+              <b class="source-id" [title]="item.collectionId" dir="ltr">CAT721 · #{{ item.localId }}</b>
+              <span class="origin-share">
+                <a
+                  class="origin-link"
+                  #ref
+                  [routerLink]="[]"
+                  [queryParams]="{ id: item.collectionId, nft: item.localId, origin: 1 }"
+                  i18n="@@origin700.link"
+                  >Mint link</a
+                >
+                <app-clipboard [text]="ref.href"></app-clipboard>
+              </span>
+              <a [routerLink]="['/tx' | relativeUrl, tx.txid]" [title]="tx.txid"
+                >{{ tx.txid.slice(0, 8) }}…{{ tx.txid.slice(-6) }}</a
+              >
+              @if (block(tx) !== null) {
+                <a [routerLink]="['/block' | relativeUrl, tx.status.block_hash]">#{{ block(tx) | number }}</a>
+              } @else if (tx.status?.confirmed === false) {
+                <span i18n="@@wave.protocol.unconfirmed">Unconfirmed</span>
+              } @else {
+                <span i18n="@@wave.protocol.noStatus">Status unavailable</span>
+              }
+              <span>vin × {{ tx.vin.length }} · vout × {{ tx.vout.length }}</span>
+            </div>
+            @if (row.out >= 0) {
+              <div class="mint-output">
+                <span i18n="@@origin700.matched">Collection script and NFT ID match</span>
+                <a [routerLink]="['/tx' | relativeUrl, tx.txid + ':' + row.out]">vout:{{ row.out }} ↗</a>
+                <span>{{ tx.vout[row.out].value | number }} sat</span>
+              </div>
+              @if (minter) {
+                <div class="minter-ref">
+                  @if (row.minterInput >= 0) {
+                    <span i18n="@@origin700.minter">Minter script matched</span>
+                    <a
+                      [routerLink]="['/tx' | relativeUrl, tx.txid]"
+                      fragment="flow"
+                      [queryParams]="{ showFlow: true, trace: 'vin-' + row.minterInput }"
+                      >vin:{{ row.minterInput }} ↗</a
+                    >
+                  } @else {
+                    <span i18n="@@origin700.noMinter">No unique minter input matched</span>
+                  }
+                </div>
+              }
+              @if (row.refs; as refs) {
+                <div class="origin-inputs">
+                  <span i18n="@@origin700.consumed">Commit outputs spent by mint</span>
+                  @for (vin of refs; track $index) {
+                    <span class="source-pair" dir="ltr">
+                      <a
+                        class="commit-vout"
+                        [routerLink]="['/tx' | relativeUrl, item.commitTxid + ':' + $index]"
+                        [title]="item.commitTxid"
+                        >vout:{{ $index }}</a
+                      >
+                      <svg width="27" height="12" viewBox="0 0 27 12" aria-hidden="true">
+                        <path d="M1 6H25M20 1L25 6L20 11" stroke="currentColor" stroke-width="1.5" fill="none" />
+                      </svg>
+                      <a
+                        class="mint-vin"
+                        [routerLink]="['/tx' | relativeUrl, tx.txid]"
+                        fragment="flow"
+                        [queryParams]="{ showFlow: true, trace: 'vin-' + vin }"
+                        [title]="tx.txid"
+                        >vin:{{ vin }}</a
+                      >
+                    </span>
+                  }
+                </div>
+                @if (row.packet; as packet) {
+                  @if (!cross$ || review.cross?.match === true) {
+                    <div class="origin-seal">
+                      <span i18n="@@origin700.seal">NFT ID and content commitment match</span>
+                      <b>{{ packet.length / 2 | number }} B</b>
+                    </div>
+                    @if (row.file; as file) {
+                      <div class="origin-file" dir="ltr">
+                        <b>{{ file.type }}</b>
+                        @if (file.size; as size) {
+                          <span class="origin-size">{{ size.width }} × {{ size.height }} px</span>
+                        } @else {
+                          <span class="no-preview" i18n="@@origin700.skip"
+                            >No preview for this format or size</span
+                          >
+                        }
+                        <span>{{ file.hex.length / 2 | number }} B</span>
+                        <span
+                          >+{{ (packet.length - file.hex.length) / 2 | number }} B
+                          <span i18n="@@origin700.extra">envelope</span></span
+                        >
+                      </div>
+                      @if (file.size && !imageError) {
+                        <button
+                          class="show-file"
+                          type="button"
+                          [attr.aria-expanded]="!!image"
+                          (click)="preview(file)"
+                        >
+                          @if (!image) {
+                            <span i18n="@@origin700.preview">View on-chain image</span>
+                          } @else {
+                            <span i18n="@@origin700.hide">Hide image</span>
+                          }
+                        </button>
+                        @if (image) {
+                          <a
+                            class="save-original"
+                            [href]="image"
+                            [download]="
+                              'CAT721-' +
+                              item.collectionId +
+                              '-' +
+                              item.localId +
+                              (file.type === 'image/png' ? '.png' : file.type === 'image/webp' ? '.webp' : '.jpg')
+                            "
+                            i18n="@@origin700.save"
+                            >Save original</a
+                          >
+                        }
+                      } @else if (imageError) {
+                        <span class="mint-error" role="alert" i18n="@@origin700.decode"
+                          >Could not decode this image.</span
+                        >
+                      }
+                      <div class="local-compare">
+                        <label class="choose-local"
+                          ><span i18n="@@origin700.compare">Compare a local file</span>
+                          <input
+                            type="file"
+                            class="pick-file"
+                            #pick
+                            (change)="compare(pick.files[0], file); pick.value = ''"
+                          />
+                        </label>
+                        <span class="privacy" i18n="@@origin700.local">Stays on this device</span>
+                        <output aria-live="polite">
+                          @switch (comparison()) {
+                            @case ('same') {
+                              <span class="file-same" i18n="@@origin700.same">Identical bytes</span>
+                            }
+                            @case ('size') {
+                              <span class="file-length" i18n="@@origin700.length">Different file sizes</span>
+                            }
+                            @case ('diff') {
+                              <span class="file-diff"
+                                ><span i18n="@@origin700.diff">File bytes differ</span> ·
+                                <span i18n="@@origin700.offset">First offset (from 0)</span>
+                                {{ offset | number }}</span
+                              >
+                            }
+                            @case ('error') {
+                              <span i18n="@@origin700.failed">Could not read this file</span>
+                            }
+                            @case ('reading') {
+                              <span i18n="@@night.protocol.lookup">Loading…</span>
+                            }
+                          }
+                        </output>
+                        @if (comparison()) {
+                          <button
+                            class="clear-file"
+                            type="button"
+                            (click)="clearComparison()"
+                            i18n="@@origin700.clear"
+                          >
+                            Clear comparison
+                          </button>
+                        }
+                      </div>
+                    } @else {
+                      <span class="mint-error" i18n="@@origin700.noFile">No supported embedded file</span>
+                    }
+                    <details class="origin-digests">
+                      <summary i18n="@@origin700.hashes">SHA-256 digests</summary>
+                      @if (row.file; as file) {
+                        <div>
+                          <span i18n="@@origin700.document">Embedded file</span
+                          ><app-clipboard [text]="file.hash"></app-clipboard>
+                          <code class="file-hash">{{ file.hash }}</code>
+                        </div>
+                      }
+                      <div>
+                        <span i18n="@@origin700.packet">Full envelope</span
+                        ><app-clipboard [text]="row.digest"></app-clipboard>
+                        <code class="packet-hash">{{ row.digest }}</code>
+                      </div>
+                    </details>
+                  }
+                  <div class="commit-review">
+                    <button
+                      type="button"
+                      class="cross-commit"
+                      (click)="cross(row)"
+                      [disabled]="cross$ && !review.cross"
+                    >
+                      @if (cross$) {
+                        <span i18n="@@origin700.refresh">Recheck commit outputs</span>
+                      } @else {
+                        <span i18n="@@origin700.cross">Check commit outputs at node</span>
+                      }
+                    </button>
+                    @if (review.cross; as result) {
+                      <div class="commit-result" role="status">
+                        <a
+                          class="commit-anchor"
+                          [routerLink]="['/tx' | relativeUrl, item.commitTxid]"
+                          [title]="item.commitTxid"
+                          >{{ item.commitTxid.slice(0, 8) }}…{{ item.commitTxid.slice(-6) }}</a
+                        >
+                        @if (result.conflict) {
+                          <span class="height-conflict" role="alert" i18n="@@origin700.conflict"
+                            >The two block records conflict. Recheck both transactions.</span
+                          >
+                        } @else if (result.match === true) {
+                          <span class="commit-match" i18n="@@origin700.both">Both previous outputs match</span>
+                        } @else if (result.match === false) {
+                          <span class="commit-diff"
+                            ><span i18n="@@origin700.different">Commit outputs differ from mint inputs</span>
+                            @for (index of result.differences; track index) {
+                              <b>vout:{{ index }}</b>
+                            }
+                          </span>
+                        } @else {
+                          <span i18n="@@origin700.unavailable">Could not compare outputs</span>
+                        }
+                        <time>{{ result.checked | date: 'medium' : 'UTC' }} UTC</time>
+                      </div>
+                      @if (result.match === true) {
+                        <button
+                          type="button"
+                          class="download-source"
+                          (click)="save(row, result)"
+                          i18n="@@origin700.json"
+                        >
+                          Save mint record · JSON
+                        </button>
+                      }
+                      @if (result.cost; as cost) {
+                        <div class="paired-fees">
+                          <span i18n="@@origin700.charges">Full transaction fees · commit + mint</span>
+                          <b dir="ltr"
+                            >{{ result.tx.fee | number }} + {{ tx.fee | number }} = {{ cost.fees | number }} sat</b
+                          >
+                          <span>{{ cost.bytes | number }} B</span>
+                        </div>
+                      }
+                    } @else if (cross$) {
+                      <span role="status" i18n="@@night.protocol.lookup">Loading…</span>
+                    }
+                  </div>
+                  <div class="origin-note" i18n="@@origin700.scope">
+                    Checks transaction data only. Issuer identity is not verified.
+                  </div>
+                } @else if (row.problem === 'content') {
+                  <span class="mint-error seal-error" role="alert" i18n="@@origin700.changed"
+                    >Envelope differs from the content commitment. Preview withheld.</span
+                  >
+                } @else if (row.problem === 'id') {
+                  <span class="mint-error seal-error" role="alert" i18n="@@origin700.wrong"
+                    >Commitment belongs to a different NFT ID.</span
+                  >
+                } @else {
+                  <span class="mint-error seal-error" i18n="@@origin700.badSeal"
+                    >Content commitment could not be matched.</span
+                  >
+                }
+              } @else {
+                <span class="mint-error" i18n="@@origin700.noPair">Commit output pair unavailable</span>
+              }
+            } @else {
+              <span role="alert" class="mint-error" i18n="@@origin700.noMatch"
+                >No unique matching mint output</span
+              >
+            }
+          </div>
+        </section>
+      }
+    } @else {
+      <span class="mint-error" role="alert" i18n="@@origin700.error">Mint data unavailable</span>
+      <button type="button" class="try-origin" (click)="read()" i18n="@@origin700.retry">Retry mint</button>
+    }
+  } @else {
+    <span role="status" i18n="@@night.protocol.lookup">Loading…</span>
+  }
+}

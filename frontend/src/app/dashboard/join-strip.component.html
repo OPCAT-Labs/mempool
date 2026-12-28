@@ -1,0 +1,52 @@
+<section class="join-strip" aria-label="Local byte assembly" i18n-aria-label="@@join1200.assembly">
+  <div class="join-bar">
+    <strong class="join-sequence" aria-live="polite">
+      @if (reversed) { <span i18n="@@join1200.reverse">JPEG + Header</span> }
+      @else { <span i18n="@@join1200.forward">Header + JPEG</span> }
+    </strong>
+    <span class="join-total" dir="ltr">{{packet.length / 2 | number}} B</span>
+    <button class="join-edit" type="button" [attr.aria-pressed]="changed" (click)="edit.emit()">
+      @if (changed) { <span i18n="@@join1200.undo">Undo byte edit</span> }
+      @else { <span i18n="@@join1200.edit">Change first byte</span> }
+    </button>
+    <button #orderButton class="join-swap" type="button" [attr.aria-pressed]="reversed" (click)="swap()">
+      <span aria-hidden="true">⇄</span>
+      @if (reversed) { <span i18n="@@join1200.restore">Restore order</span> }
+      @else { <span i18n="@@join1200.swap">Swap order</span> }
+    </button>
+  </div>
+  <div class="join-track" [class.back]="reversed" dir="ltr">
+    <button class="join-head" type="button" aria-keyshortcuts="ArrowLeft ArrowRight"
+      (keydown.arrowleft)="$event.preventDefault(); swap(false)" (keydown.arrowright)="$event.preventDefault(); swap(true)" (click)="swap()" [attr.aria-pressed]="reversed"
+      aria-label="Move header to the other end" i18n-aria-label="@@join1200.move"><b i18n="@@join1200.head">Header</b> {{prefix}} B</button>
+    <span class="join-photo"><b>JPEG</b>@if (changed) { <b class="join-edited">FF → FE</b> } {{image.length / 2 | number}} B</span>
+  </div>
+  <div class="join-ratio" dir="ltr" [class.end]="reversed" aria-hidden="true"><b [style.width.%]="prefix * 200 / packet.length"></b></div>
+  <div class="join-under">
+    <div class="join-edge" dir="ltr" [class.back]="reversed">
+      <code class="join-left">{{edges[0]}}</code><span class="join-at" title="Local byte offset" i18n-title="@@join1200.position">&#64;<b class="join-index">{{(reversed ? image.length / 2 : prefix) | number}}</b></span><code class="join-right">{{edges[1]}}</code>
+    </div>
+    <a class="join-source" [routerLink]="['/tx' | relativeUrl, source]" [queryParams]="{byte:214,join:1}" fragment="bytes">
+      <span i18n="@@join1200.jump">Original TX</span> · 213 | 214 ↗
+    </a>
+    <div class="join-size"><span i18n="@@join1200.scale">Header enlarged</span> · {{(prefix * 2 / packet.length) | percent:'1.2-2'}}</div>
+  </div>
+  <div class="join-check">
+    <div class="join-state" role="status" [class.diff]="digest !== expected">
+    <span i18n="@@join1200.local">Local</span> ·
+    @if (digest === expected) { <b i18n="@@join1200.ok">Commitment matches</b> }
+    @else { <b i18n="@@join1200.no">Commitment differs</b> }
+    @if (reversed || changed) {
+      <button class="join-reset" type="button" (click)="reset(); orderButton.focus()" i18n="@@join1200.reset">Reset both</button>
+    }
+  </div>
+  <details class="join-detail">
+    <summary>SHA-256 · <span class="join-short" dir="ltr">{{digest.slice(0,8)}}…{{digest.slice(-8)}}</span></summary>
+    <div class="join-sums">
+      <div><span i18n="@@join1200.copy">Assembled copy</span><code class="join-copy-sum" dir="ltr">{{digest}}</code></div>
+      <div><span i18n="@@join1200.ref">On-chain commitment</span> · vout 1<code class="join-onchain" dir="ltr">{{expected}}</code></div>
+    </div>
+  </details>
+  </div>
+  <p class="join-note" i18n="@@join1200.note">Local only. The original stays intact. This does not verify OP_CAT execution or ownership.</p>
+</section>

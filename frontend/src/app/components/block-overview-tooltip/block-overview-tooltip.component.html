@@ -40,23 +40,31 @@
       </tr>
       <tr>
         <td class="label" i18n="transaction.fee|Transaction fee">Fee</td>
-        <td class="value">{{ fee | number }} <span class="symbol" i18n="shared.sats">sats</span> &nbsp; <span class="fiat"><app-fiat [blockConversion]="blockConversion" [value]="fee"></app-fiat></span>
+        <td class="value">{{ fee | number }} <span class="symbol">sat</span> &nbsp; <span class="fiat"><app-fiat [blockConversion]="blockConversion" [value]="fee"></app-fiat></span>
       </tr>
       <tr>
         <td class="label" i18n="transaction.fee-rate|Transaction fee rate">Fee rate</td>
         <td class="value">
-          <app-fee-rate [fee]="feeRate"></app-fee-rate>
+          @if (timeMode === 'mempool') {
+            {{ feeRate | number:'1.3-8' }} sat/B
+          } @else {
+            <app-fee-rate [fee]="feeRate"></app-fee-rate>
+          }
         </td>
       </tr>
       <tr *ngIf="hasEffectiveRate && effectiveRate != null">
         <td *ngIf="!this.acceleration" class="label" i18n="transaction.effective-fee-rate|Effective transaction fee rate">Effective fee rate</td>
         <td *ngIf="this.acceleration" class="label" i18n="transaction.accelerated-fee-rate|Accelerated transaction fee rate">Accelerated fee rate</td>
         <td class="value" [class.oobFees]="this.acceleration">
-          <app-fee-rate [fee]="effectiveRate"></app-fee-rate>
+          @if (timeMode === 'mempool') {
+            {{ effectiveRate | number:'1.3-8' }} sat/B
+          } @else {
+            <app-fee-rate [fee]="effectiveRate"></app-fee-rate>
+          }
         </td>
       </tr>
       <tr *only-vsize>
-        <td class="label" i18n="transaction.vsize|Transaction Virtual Size">Size</td>
+        <td class="label" i18n>Size</td>
         <td class="value" [innerHTML]="'&lrm;' + (vsize | vbytes: 2)"></td>
       </tr>
       <tr *only-weight>
@@ -90,7 +98,6 @@
           </ng-container>
         </td>
       </tr>
-      {{ activeFilters.rbf }}
       <tr *ngIf="(!auditEnabled && tx && (tx.status === 'accelerated' || tx.acc || acceleration)) || filters.length">
         <td colspan="2">
           <div class="tags mt-2" [class.any-mode]="filterMode === 'or'">

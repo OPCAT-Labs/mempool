@@ -1,0 +1,35 @@
+<section class="cut-panel">
+  <div class="cut-key">
+    <span class="size-ink" i18n="@@cut800.vb">↑ Virtual size share</span>
+    @if (fees) {
+      <span class="fee-ink" i18n="@@cut800.fees">↓ Fee share</span>
+    } @else {
+      <span class="cut-no-fee fee-ink" i18n="@@cut800.none">No fees in this block</span>
+    }
+    @if (uniform && fees) {
+      <span class="cut-uniform"><span i18n="@@cut800.equal">Same fee for every transaction</span> · {{rows[0].fee | number}} sat</span>
+    }
+    <button class="cut-largest" type="button" (click)="pick.emit(largest)" i18n="@@cut800.largest">Largest by vB</button>
+    <span class="cut-scale"><span i18n="@@cut800.scale">Full scale</span> {{ceiling | percent:'1.0-2'}}</span>
+  </div>
+  <div class="cut-strip" dir="ltr">
+    @for (tx of visible; track tx.txid; let j = $index) {
+      <button type="button" class="cut-slot" [attr.aria-pressed]="start+j===active" (click)="pick.emit(start+j)"
+        [class.ref]="start+j===pinned" [class.faint]="needle && !tx.txid.toLowerCase().includes(needle)" [title]="tx.txid" [attr.tabindex]="start+j===active ? 0 : -1" (keydown)="move($event)"
+        [attr.aria-label]="'#'+(start+j+1)+' · '+tx.vsize+' vB · '+tx.fee+' sat'">
+        <span class="cut-tower"><i [style.height.%]="100 * tx.vsize / bytes / ceiling"></i></span>
+        <span class="cut-label">#{{start+j+1}}</span>
+        <span class="cut-tower lower"><i [class.positive]="tx.fee>0" [style.height.%]="fees ? 100 * tx.fee / fees / ceiling : 0"></i></span>
+      </button>
+    }
+  </div>
+  @if(rows.length > limit) {
+    <div class="cut-pages" dir="ltr">
+      <button class="cut-prev" type="button" [disabled]="!start" (click)="pick.emit(start-limit)"
+        i18n-aria-label="@@cut800.prev" aria-label="Previous positions">‹</button>
+      {{start+1}}–{{start+visible.length}} / {{rows.length | number}}
+      <button class="cut-next" type="button" [disabled]="start+limit>=rows.length" (click)="pick.emit(start+limit)"
+        i18n-aria-label="@@cut800.next" aria-label="Next positions">›</button>
+    </div>
+  }
+</section>

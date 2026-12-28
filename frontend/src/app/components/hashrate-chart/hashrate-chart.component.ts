@@ -1,16 +1,14 @@
+import { MiningChart } from '@components/graphs/mining-chart';
 import { ChangeDetectionStrategy, Component, Inject, Input, LOCALE_ID, OnInit, HostBinding } from '@angular/core';
 import { echarts, EChartsOption } from '@app/graphs/echarts';
-import { combineLatest, fromEvent, merge, Observable, of } from 'rxjs';
-import { map, mergeMap, share, startWith, switchMap, tap } from 'rxjs/operators';
 import { ApiService } from '@app/services/api.service';
 import { SeoService } from '@app/services/seo.service';
 import { formatNumber } from '@angular/common';
-import { UntypedFormBuilder, UntypedFormGroup } from '@angular/forms';
 import { selectPowerOfTen } from '@app/bitcoin.utils';
 import { StorageService } from '@app/services/storage.service';
-import { MiningService } from '@app/services/mining.service';
 import { download } from '@app/shared/graphs.utils';
-import { ActivatedRoute } from '@angular/router';
+import { hashrateSeries } from '@app/shared/hashrate-series';
+import { movingAverage } from '@app/shared/mempool-series';
 import { StateService } from '@app/services/state.service';
 import { seoDescriptionNetwork } from '@app/shared/common.utils';
 
@@ -35,8 +33,9 @@ export class HashrateChartComponent implements OnInit {
   @Input() right: number | string = 45;
   @Input() left: number | string = 75;
 
-  miningWindowPreference: string;
-  radioGroupForm: UntypedFormGroup;
+  readonly range = new MiningChart('3d');
+  get timespan(): string { return this.range.period; }
+  get isLoading(): boolean { return this.range.loading; }
 
   chartOptions: EChartsOption = {};
   chartInitOptions = {
@@ -45,153 +44,65 @@ export class HashrateChartComponent implements OnInit {
 
   @HostBinding('attr.dir') dir = 'ltr';
 
-  hashrateObservable$: Observable<any>;
-  isLoading = true;
   formatNumber = formatNumber;
-  timespan = '';
   chartInstance: any = undefined;
-  network = '';
+  get network(): string { return this.stateService.network; }
+  stats: { currentDifficulty: number; currentHashrate: number };
 
   constructor(
     @Inject(LOCALE_ID) public locale: string,
     private seoService: SeoService,
     private apiService: ApiService,
-    private formBuilder: UntypedFormBuilder,
     private storageService: StorageService,
-    private miningService: MiningService,
-    private route: ActivatedRoute,
     public stateService: StateService
   ) {
   }
 
   ngOnInit(): void {
-    this.stateService.networkChanged$.subscribe((network) => this.network = network);
-
-    let firstRun = true;
-
-    if (this.widget) {
-      this.miningWindowPreference = '1y';
-    } else {
+    if (!this.widget) {
       this.seoService.setTitle($localize`:@@3510fc6daa1d975f331e3a717bdf1a34efa06dff:Hashrate & Difficulty`);
       this.seoService.setDescription($localize`:@@meta.description.bitcoin.graphs.hashrate:See hashrate and difficulty for the Bitcoin${seoDescriptionNetwork(this.network)} network visualized over time.`);
-      this.miningWindowPreference = this.miningService.getDefaultTimespan('3m');
     }
-    this.radioGroupForm = this.formBuilder.group({ dateSpan: this.miningWindowPreference });
-    this.radioGroupForm.controls.dateSpan.setValue(this.miningWindowPreference);
-
-    this.route
-      .fragment
-      .subscribe((fragment) => {
-        if (['1m', '3m', '6m', '1y', '2y', '3y', 'all'].indexOf(fragment) > -1) {
-          this.radioGroupForm.controls.dateSpan.setValue(fragment, { emitEvent: false });
-        }
-      });
-
-    this.hashrateObservable$ = combineLatest(
-        merge(
-        this.radioGroupForm.get('dateSpan').valueChanges
-          .pipe(
-            startWith(this.radioGroupForm.controls.dateSpan.value),
-            switchMap((timespan) => {
-              if (!this.widget && !firstRun) {
-                this.storageService.setValue('miningWindowPreference', timespan);
-              }
-              this.timespan = timespan;
-              firstRun = false;
-              this.miningWindowPreference = timespan;
-              this.isLoading = true;
-              return this.apiService.getHistoricalHashrate$(this.timespan);
-            })
-          ),
-          this.stateService.chainTip$
-            .pipe(
-              switchMap(() => {
-                return this.apiService.getHistoricalHashrate$(this.timespan);
-              })
-            )
-        ),
-        fromEvent(window, 'resize').pipe(startWith(null)),
-      ).pipe(
-        map(([response, _]) => response),
-        tap((response: any) => {
-          const data = response.body;
-
-          // always include the latest difficulty
-          if (data.difficulty.length && data.difficulty[data.difficulty.length - 1].difficulty !== data.currentDifficulty) {
-            data.difficulty.push({
-              timestamp: Date.now() / 1000,
-              difficulty: data.currentDifficulty
-            });
-          }
-
-          // We generate duplicated data point so the tooltip works nicely
-          const diffFixed = [];
-          let diffIndex = 1;
-          let hashIndex = 0;
-          while (hashIndex < data.hashrates.length) {
-            if (diffIndex >= data.difficulty.length) {
-              while (hashIndex < data.hashrates.length) {
-                diffFixed.push({
-                  timestamp: data.hashrates[hashIndex].timestamp,
-                  difficulty: data.difficulty.length > 0 ?  data.difficulty[data.difficulty.length - 1].difficulty : null
-                });
-                ++hashIndex;
-              }
-              diffIndex++;
-              break;
-            }
-
-            while (hashIndex < data.hashrates.length && diffIndex < data.difficulty.length &&
-              data.hashrates[hashIndex].timestamp <= data.difficulty[diffIndex].time
-            ) {
-              diffFixed.push({
-                timestamp: data.hashrates[hashIndex].timestamp,
-                difficulty: data.difficulty[diffIndex - 1].difficulty
-              });
-              ++hashIndex;
-            }
-            ++diffIndex;
-          }
-
-          while (diffIndex <= data.difficulty.length) {
-            diffFixed.push({
-              timestamp: data.difficulty[diffIndex - 1].time,
-              difficulty: data.difficulty[diffIndex - 1].difficulty
-            });
-            diffIndex++;
-          }
-
-          let maResolution = 15;
-          const hashrateMa = [];
-          for (let i = maResolution - 1; i < data.hashrates.length; ++i) {
-            let avg = 0;
-            for (let y = maResolution - 1; y >= 0; --y) {
-              avg += data.hashrates[i - y].avgHashrate;
-            }
-            avg /= maResolution;
-            hashrateMa.push([data.hashrates[i].timestamp * 1000, avg]);
-          }
-
-          this.prepareChartOptions({
-            hashrates: data.hashrates.map(val => [val.timestamp * 1000, val.avgHashrate]),
-            difficulty: diffFixed.map(val => [val.timestamp * 1000, val.difficulty]),
-            hashrateMa: hashrateMa,
-          });
-          this.isLoading = false;
-        }),
-        map((response) => {
-          const data = response.body;
-          return {
-            blockCount: parseInt(response.headers.get('x-total-count'), 10),
-            currentDifficulty: data.currentDifficulty,
-            currentHashrate: data.currentHashrate,
-          };
-        }),
-        share()
-      );
+    this.range.bind(
+      period => this.apiService.getHistoricalHashrate$(period),
+      response => {
+        // Record the current difficulty at the server's observation time.
+        const observedAt = Date.parse(response.headers.get('date')) || Date.now();
+        const { hashrates, difficulty } = hashrateSeries(response.body, observedAt);
+        this.prepareChartOptions({ hashrates, difficulty, hashrateMa: movingAverage(hashrates, 15) });
+        this.stats = response.body;
+      },
+      { fixed: this.widget ? '1y' : undefined, tip: this.stateService.chainTip$ },
+    );
   }
 
-  prepareChartOptions(data) {
+  private selectedSeries(names: string[]): Record<string, boolean> {
+    const selected: Record<string, boolean> = {};
+    try {
+      const saved = JSON.parse(this.storageService.getValue('hashrate_difficulty_legend') || '{}');
+      for (const name of names) {
+        if (typeof saved?.[name] === 'boolean') { selected[name] = saved[name]; }
+      }
+    } catch {
+      // An obsolete local preference should not block rendering the chart.
+    }
+    return selected;
+  }
+
+  private formatMetric(value: number, isRate: boolean): string {
+    const power = selectPowerOfTen(value);
+    const amount = formatNumber(value / power.divider, this.locale, '1.0-4');
+    return (amount + ' ' + power.unit + (isRate ? 'H/s' : '')).trim();
+  }
+
+  prepareChartOptions(data: ReturnType<typeof hashrateSeries> & { hashrateMa: number[][] }): void {
+    const rateName = $localize`:@@79a9dc5b1caca3cbeb1733a19515edacc5fc7920:Hashrate`;
+    const difficultyName = $localize`:@@25148835d92465353fc5fe8897c27d5369978e5a:Difficulty`;
+    const averageName = $localize`Hashrate (MA)`;
+    const compact = this.isMobile() && !this.widget;
+    const visibleNames = [rateName];
+    if (data.difficulty.length) { visibleNames.push(difficultyName); }
+    if (data.hashrateMa.length) { visibleNames.push(averageName); }
     let title: object;
     if (data.hashrates.length === 0) {
       title = {
@@ -208,33 +119,21 @@ export class HashrateChartComponent implements OnInit {
     this.chartOptions = {
       title: title,
       animation: false,
-      color: [
-        new echarts.graphic.LinearGradient(0, 0, 0, 0.65, [
-          { offset: 0, color: '#F4511E99' },
-          { offset: 0.25, color: '#FB8C0099' },
-          { offset: 0.5, color: '#FFB30099' },
-          { offset: 0.75, color: '#FDD83599' },
-          { offset: 1, color: '#7CB34299' }
-        ]),
-        '#D81B60',
-        new echarts.graphic.LinearGradient(0, 0, 0, 0.65, [
-          { offset: 0, color: '#F4511E' },
-          { offset: 0.25, color: '#FB8C00' },
-          { offset: 0.5, color: '#FFB300' },
-          { offset: 0.75, color: '#FDD835' },
-          { offset: 1, color: '#7CB342' }
-        ]),
-      ],
+      color: ['#63d7f7', '#f26595', '#ffc578'],
       grid: {
         height: (this.widget && this.height) ? this.height - 30 : undefined,
-        top: this.widget ? 20 : 40,
+        top: this.widget ? 20 : compact ? 55 : 40,
         bottom: this.widget ? 30 : 70,
-        right: this.right,
-        left: this.left,
+        containLabel: !this.widget,
+        right: this.widget ? this.right : compact ? 6 : 18,
+        left: this.widget ? this.left : compact ? 6 : 18,
       },
       tooltip: {
         show: !this.isMobile() || !this.widget,
         trigger: 'axis',
+        triggerOn: 'mousemove|click',
+        confine: true,
+        transitionDuration: 0,
         axisPointer: {
           type: 'line'
         },
@@ -242,116 +141,55 @@ export class HashrateChartComponent implements OnInit {
         borderRadius: 4,
         shadowColor: 'rgba(0, 0, 0, 0.5)',
         textStyle: {
-          color: 'var(--tooltip-grey)',
+          color: '#dce7f9',
+          fontSize: compact ? 11 : 13,
           align: 'left',
         },
         borderColor: '#000',
-        formatter: (ticks) => {
-          let hashrateString = '';
-          let difficultyString = '';
-          let hashrateStringMA = '';
-          let hashratePowerOfTen: any = selectPowerOfTen(1);
-
-          for (const tick of ticks) {
-            if (tick.seriesIndex === 0) { // Hashrate
-              let hashrate = tick.data[1];
-              hashratePowerOfTen = selectPowerOfTen(tick.data[1], 10);
-              hashrate = tick.data[1] / hashratePowerOfTen.divider;
-              hashrateString = `${tick.marker} ${tick.seriesName}: ${formatNumber(hashrate, this.locale, '1.0-0')} ${hashratePowerOfTen.unit}H/s<br>`;
-            } else if (tick.seriesIndex === 1) { // Difficulty
-              let difficultyPowerOfTen = hashratePowerOfTen;
-              let difficulty = tick.data[1];
-              if (difficulty === null) {
-                difficultyString = `${tick.marker} ${tick.seriesName}: No data<br>`;
-              } else {
-                difficultyPowerOfTen = selectPowerOfTen(tick.data[1]);
-                difficulty = tick.data[1] / difficultyPowerOfTen.divider;
-                difficultyString = `${tick.marker} ${tick.seriesName}: ${formatNumber(difficulty, this.locale, '1.2-2')} ${difficultyPowerOfTen.unit}<br>`;
-              }
-            } else if (tick.seriesIndex === 2) { // Hashrate MA
-              let hashrate = tick.data[1];
-              hashratePowerOfTen = selectPowerOfTen(tick.data[1], 10);
-              hashrate = tick.data[1] / hashratePowerOfTen.divider;
-              hashrateStringMA = `${tick.marker} ${tick.seriesName}: ${formatNumber(hashrate, this.locale, '1.0-0')} ${hashratePowerOfTen.unit}H/s`;
-            }
-          }
-
-          const date = new Date(ticks[0].data[0]).toLocaleDateString(this.locale, { year: 'numeric', month: 'short', day: 'numeric' });
-
-          return `
-            <b style="color: white; margin-left: 2px">${date}</b><br>
-            <span>${difficultyString}</span>
-            <span>${hashrateString}</span>
-            <span>${hashrateStringMA}</span>
-          `;
+        formatter: ticks => {
+          if (!Array.isArray(ticks) || !ticks.length) { return ''; }
+          const date = new Date(ticks[0].data[0]).toLocaleString(this.locale, {
+            year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+          });
+          const values = ticks.map(tick => {
+            const value = this.formatMetric(tick.data[1], tick.seriesName !== difficultyName);
+            return tick.marker + ' ' + tick.seriesName + ' · ' + value;
+          });
+          return '<b>' + date + '</b><br>' + values.join('<br>');
         }
       },
       xAxis: data.hashrates.length === 0 ? undefined : {
         type: 'time',
-        splitNumber: (this.isMobile() || this.widget) ? 5 : 10,
+        splitNumber: (this.isMobile() || this.widget) ? 3 : 8,
         axisLabel: {
           hideOverlap: true,
+          padding: [0, 5],
+          fontSize: compact ? 10 : 12,
+          color: '#a8bad7',
         }
       },
       legend: (this.widget || data.hashrates.length === 0) ? undefined : {
-        data: [
-          {
-            name: $localize`:@@79a9dc5b1caca3cbeb1733a19515edacc5fc7920:Hashrate`,
-            inactiveColor: 'rgb(110, 112, 121)',
-            textStyle: {
-              color: 'white',
-            },
-            icon: 'roundRect',
-            itemStyle: {
-              color: '#FFB300',
-            },
-          },
-          {
-            name: $localize`:@@25148835d92465353fc5fe8897c27d5369978e5a:Difficulty`,
-            inactiveColor: 'rgb(110, 112, 121)',
-            textStyle: {
-              color: 'white',
-            },
-            icon: 'roundRect',
-          },
-          {
-            name: $localize`Hashrate (MA)`,
-            inactiveColor: 'rgb(110, 112, 121)',
-            textStyle: {
-              color: 'white',
-            },
-            icon: 'roundRect',
-            itemStyle: {
-              color: '#FFB300',
-            },
-          },
-        ],
-        selected: JSON.parse(this.storageService?.getValue('hashrate_difficulty_legend') || 'null') ?? {
-          '$localize`:@@79a9dc5b1caca3cbeb1733a19515edacc5fc7920:Hashrate`': true,
-          '$localize`::Difficulty`': this.network === '',
-          '$localize`Hashrate (MA)`': true,
-        },
+        data: visibleNames.map(name => ({
+          name,
+          icon: 'roundRect',
+          itemStyle: { color: name === difficultyName ? '#f26595' : name === rateName ? '#63d7f7' : '#ffc578' },
+        })),
+        itemWidth: compact ? 12 : 22,
+        itemHeight: compact ? 9 : 12,
+        textStyle: { color: '#fff', fontSize: compact ? 11 : 12 },
+        selected: this.selectedSeries(visibleNames),
       },
+      // The two series have independent units. Scale from the observations
+      // in view, without assuming Bitcoin's block interval on this network.
       yAxis: data.hashrates.length === 0 ? undefined : [
         {
-          min: (value) => {
-            const selectedPowerOfTen: any = selectPowerOfTen(value.min);
-            const newMin = Math.floor(value.min / selectedPowerOfTen.divider / 10);
-            return newMin * selectedPowerOfTen.divider * 10;
-          },
-          max: (value) => {
-            return value.max;
-          },
           type: 'value',
+          scale: true,
           axisLabel: {
-            color: 'rgb(110, 112, 121)',
-            formatter: (val): string => {
-              const selectedPowerOfTen: any = selectPowerOfTen(val);
-              const newVal = Math.round(val / selectedPowerOfTen.divider);
-              return `${newVal} ${selectedPowerOfTen.unit}H/s`;
-            },
-            showMinLabel: false,
-            showMaxLabel: false,
+            color: '#a8bad7',
+            fontSize: compact ? 10 : 12,
+            formatter: (value: number): string => this.formatMetric(value, true),
+            hideOverlap: true,
           },
           splitLine: {
             lineStyle: {
@@ -364,71 +202,51 @@ export class HashrateChartComponent implements OnInit {
         {
           type: 'value',
           position: 'right',
-          min: (value) => {
-            const firstYAxisMin = this.chartInstance.getModel().getComponent('yAxis', 0).axis.scale.getExtent()[0];
-            if (firstYAxisMin === Infinity) {
-              return value.min;
-            }
-            const selectedPowerOfTen: any = selectPowerOfTen(firstYAxisMin);
-            const newMin = Math.floor(firstYAxisMin / selectedPowerOfTen.divider / 10)
-            return 600 / 2 ** 32 * newMin * selectedPowerOfTen.divider * 10;
-          },
-          max: (value) => {
-            const firstYAxisMax = this.chartInstance.getModel().getComponent('yAxis', 0).axis.scale.getExtent()[1];
-            const scaledMax = 600 / 2 ** 32 * firstYAxisMax;
-            return Math.max(scaledMax, value.max);
-          },
+          scale: true,
+          show: data.difficulty.length > 0,
           axisLabel: {
-            color: 'rgb(110, 112, 121)',
-            formatter: (val): string => {
-              if (this.stateService.network === 'signet') {
-                return `${val}`;
-              }
-              const selectedPowerOfTen: any = selectPowerOfTen(val);
-              const newVal = Math.round(val / selectedPowerOfTen.divider);
-              return `${newVal} ${selectedPowerOfTen.unit}`;
-            },
-            showMinLabel: false,
-            showMaxLabel: false,
+            color: '#a8bad7',
+            fontSize: compact ? 10 : 12,
+            formatter: (value: number): string => this.formatMetric(value, false),
+            hideOverlap: true,
           },
-          splitLine: {
-            show: false,
-          }
+          splitLine: { show: false },
         }
       ],
       series: data.hashrates.length === 0 ? [] : [
         {
           zlevel: 0,
           yAxisIndex: 0,
-          name: $localize`:@@79a9dc5b1caca3cbeb1733a19515edacc5fc7920:Hashrate`,
-          showSymbol: false,
-          symbol: 'none',
+          name: rateName,
+          showSymbol: data.hashrates.length <= 7,
+          symbol: 'circle',
           data: data.hashrates,
           type: 'line',
           lineStyle: {
-            width: 1,
+            width: 1.8,
           },
         },
         {
           zlevel: 1,
           yAxisIndex: 1,
-          name: $localize`:@@25148835d92465353fc5fe8897c27d5369978e5a:Difficulty`,
-          showSymbol: false,
-          symbol: 'none',
+          name: difficultyName,
+          showSymbol: data.difficulty.length === 1,
+          symbol: 'circle',
           data: data.difficulty,
           type: 'line',
+          step: 'end',
           lineStyle: {
             width: 3,
           }
         },
         {
           zlevel: 2,
-          name: $localize`Hashrate (MA)`,
+          name: averageName,
           showSymbol: false,
           symbol: 'none',
           data: data.hashrateMa,
           type: 'line',
-          smooth: true,
+          smooth: false,
           lineStyle: {
             width: 3,
           }
@@ -462,7 +280,7 @@ export class HashrateChartComponent implements OnInit {
     };
   }
 
-  onChartInit(ec) {
+  onChartInit(ec: echarts.ECharts): void {
     this.chartInstance = ec;
 
     this.chartInstance.on('legendselectchanged', (e) => {
@@ -470,25 +288,16 @@ export class HashrateChartComponent implements OnInit {
     });
   }
 
-  isMobile() {
+  isMobile(): boolean {
     return (window.innerWidth <= 767.98);
   }
 
-  onSaveChart() {
-    // @ts-ignore
-    const prevBottom = this.chartOptions.grid.bottom;
-    const now = new Date();
-    // @ts-ignore
-    this.chartOptions.grid.bottom = 30;
-    this.chartOptions.backgroundColor = 'var(--active-bg)';
-    this.chartInstance.setOption(this.chartOptions);
+  onSaveChart(): void {
+    if (this.isLoading || !this.chartInstance || !this.chartOptions.series) { return; }
     download(this.chartInstance.getDataURL({
+      backgroundColor: '#101b2f',
       pixelRatio: 2,
       excludeComponents: ['dataZoom'],
-    }), `hashrate-difficulty-${this.timespan}-${Math.round(now.getTime() / 1000)}.svg`);
-    // @ts-ignore
-    this.chartOptions.grid.bottom = prevBottom;
-    this.chartOptions.backgroundColor = 'none';
-    this.chartInstance.setOption(this.chartOptions);
+    }), `hashrate-difficulty-${this.timespan}-${Math.round(Date.now() / 1000)}.svg`);
   }
 }

@@ -1,3 +1,4 @@
+import { userTxCount } from '@app/shared/block-count';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, HostListener, Input, OnInit } from '@angular/core';
 import { Observable, Subscription, of, switchMap, tap } from 'rxjs';
 import { StateService } from '@app/services/state.service';
@@ -14,6 +15,7 @@ import { RelativeUrlPipe } from '@app/shared/pipes/relative-url/relative-url.pip
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ClockComponent implements OnInit {
+  readonly userTxCount = userTxCount;
   hideStats: boolean = false;
   mode: 'mempool' | 'mined' = 'mined';
   blockIndex: number;

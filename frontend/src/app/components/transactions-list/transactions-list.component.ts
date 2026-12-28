@@ -1,8 +1,11 @@
+import { OutputStates, readOutputBatches, spendable } from '@app/shared/spend-reference';
+import { feePerByte, isSystemRecord, userFee } from '@app/shared/transaction-fee';
+import { formatTokenAmount } from '@app/shared/token-amount';
 import { Component, OnInit, Input, ChangeDetectionStrategy, OnChanges, Output, EventEmitter, ChangeDetectorRef, OnDestroy } from '@angular/core';
 import { StateService, SignaturesMode } from '@app/services/state.service';
 import { CacheService } from '@app/services/cache.service';
-import { Observable, ReplaySubject, BehaviorSubject, merge, Subscription, of, forkJoin } from 'rxjs';
-import { Outspend, Transaction, Vin, Vout } from '@interfaces/electrs.interface';
+import { Observable, ReplaySubject, BehaviorSubject, merge, Subscription, of, fromEvent, EMPTY, skip, debounceTime, timeout, defaultIfEmpty } from 'rxjs';
+import { Transaction, Vin, Vout } from '@interfaces/electrs.interface';
 import { ElectrsApiService } from '@app/services/electrs-api.service';
 import { environment } from '@environments/environment';
 import { AssetsService } from '@app/services/assets.service';
@@ -26,14 +29,30 @@ import { SighashFlag } from '../../shared/transaction.utils';
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
+  readonly isSystemRecord = isSystemRecord;
+  readonly userFee = userFee;
+  readonly feePerByte = feePerByte;
+  readonly loadingInputs = new WeakSet<Transaction>();
+  readonly failedInputs = new WeakSet<Transaction>();
+  private readonly inputRequests = new Subscription();
   network = '';
   nativeAssetId = this.stateService.network === 'liquidtestnet' ? environment.nativeTestAssetId : environment.nativeAssetId;
   showMoreIncrement = 1000;
 
   @Input() transactions: Transaction[];
+  @Input() catLabels?: { cacheable: boolean };
   @Input() cached: boolean = false;
   @Input() showConfirmations = false;
   @Input() transactionPage = false;
+  @Input() outputStates: OutputStates = [];
+  readonly outputLabels = {
+    source: $localize`:@@wave.block.prev:Previous output`,
+    target: $localize`:@@trace600.target:Open spending input ↗`,
+    unknown: $localize`:@@wave.block.unknown:Spend status unavailable`,
+    unspent: $localize`:@@wave.block.unspent:Unspent`,
+    data: $localize`:@@opcat.returnOutput:OP_RETURN data output · spend status does not apply.`,
+  };
+  readonly listOutputs = new Map<string, OutputStates>();
   @Input() errorUnblinded = false;
   @Input() paginated = false;
   @Input() inputIndex: number;
@@ -53,7 +72,7 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   signaturesSubscription: Subscription;
   queryParamsSubscription: Subscription;
   currency: string;
-  refreshOutspends$: ReplaySubject<string[]> = new ReplaySubject();
+  private readonly refreshOutspends$ = new ReplaySubject<void>(1);
   refreshChannels$: ReplaySubject<string[]> = new ReplaySubject();
   showDetails$ = new BehaviorSubject<boolean>(false);
   assetsMinimal: any;
@@ -114,64 +133,41 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
     }
 
     this.outspendsSubscription = merge(
-      this.refreshOutspends$
+      merge(
+        this.refreshOutspends$,
+        merge(
+          this.stateService.isBrowser ? fromEvent(window, 'online') : EMPTY,
+          this.stateService.connectionState$.pipe(skip(1), filter(state => state === 2)),
+        ).pipe(debounceTime(150), tap(() => this.listOutputs.clear()))
+      ).pipe(
+        switchMap(() => {
+          if (this.transactionPage || this.cached || this.txPreview) { return EMPTY; }
+          const transactions = this.transactions || [];
+          const ids = new Set(transactions.map(tx => tx.txid));
+          this.listOutputs.forEach((_, id) => { if (!ids.has(id)) { this.listOutputs.delete(id); } });
+          const missing = transactions.filter(tx => !this.listOutputs.has(tx.txid) && tx.vout.some(spendable));
+          return readOutputBatches(missing, ids => this.electrsApiService.getOutspendsBatched$(ids));
+        }),
+        tap(batch => batch.forEach((outputs, id) => this.listOutputs.set(id, outputs))),
+      ),
+      this.refreshChannels$
         .pipe(
-          switchMap((txIds) => {
-            if (!this.cached && !this.txPreview) {
-              // break list into batches of 50 (maximum supported by esplora)
-              const batches = [];
-              for (let i = 0; i < txIds.length; i += 50) {
-                batches.push(txIds.slice(i, i + 50));
-              }
-              return forkJoin(batches.map(batch => { return this.electrsApiService.cachedRequest(this.electrsApiService.getOutspendsBatched$, 250, batch); }));
-            } else {
-              return of([]);
-            }
+          filter(() => this.stateService.networkSupportsLightning() && !this.txPreview),
+          switchMap((txIds) => this.apiService.getChannelByTxIds$(txIds)),
+          catchError((error) => {
+            // handle 404
+            return of([]);
           }),
-          tap((batchedOutspends: Outspend[][][]) => {
-            // flatten batched results back into a single array
-            const outspends = batchedOutspends.flat(1);
+          tap((channels) => {
             if (!this.transactions) {
               return;
             }
-            const transactions = this.transactions.filter((tx) => !tx._outspends);
-            outspends.forEach((outspend, i) => {
-              transactions[i]._outspends = outspend;
+            const transactions = this.transactions.filter((tx) => !tx._channels);
+            channels.forEach((channel, i) => {
+              transactions[i]._channels = channel;
             });
-            this.ref.markForCheck();
           }),
         ),
-      this.stateService.utxoSpent$
-        .pipe(
-          tap((utxoSpent) => {
-            for (const i in utxoSpent) {
-              this.transactions[0]._outspends[i] = {
-                spent: true,
-                txid: utxoSpent[i].txid,
-                vin: utxoSpent[i].vin,
-              };
-            }
-          }),
-        ),
-        this.refreshChannels$
-          .pipe(
-            filter(() => this.stateService.networkSupportsLightning() && !this.txPreview),
-            switchMap((txIds) => this.apiService.getChannelByTxIds$(txIds)),
-            catchError((error) => {
-              // handle 404
-              return of([]);
-            }),
-            tap((channels) => {
-              if (!this.transactions) {
-                return;
-              }
-              const transactions = this.transactions.filter((tx) => !tx._channels);
-              channels.forEach((channel, i) => {
-                transactions[i]._channels = channel;
-              });
-            }),
-          )
-        ,
     ).subscribe(() => this.ref.markForCheck());
 
     this.currencyChangeSubscription = this.stateService.fiatCurrency$
@@ -210,14 +206,15 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
     if (changes.inputIndex || changes.outputIndex || changes.rowLimit) {
       this.inputRowLimit = Math.max(this.rowLimit, (this.inputIndex || 0) + 3);
       this.outputRowLimit = Math.max(this.rowLimit, (this.outputIndex || 0) + 3);
-      if ((this.inputIndex || this.outputIndex) && !changes.transactions) {
-        setTimeout(() => {
-          const assetBoxElements = document.getElementsByClassName('assetBox');
-          if (assetBoxElements && assetBoxElements[0]) {
-            assetBoxElements[0].scrollIntoView({block: "center"});
-          }
-        }, 10);
-      }
+    }
+    // A click on a partially labelled row must still load complete transaction
+    // details. Refresh this cache only when every requested label has settled.
+    if ((changes.transactions || changes.catLabels) && !this.txPreview &&
+        this.transactions?.length && this.catLabels?.cacheable !== false) {
+      this.cacheService.setTxCache(this.transactions);
+    }
+    if (changes.transactions || changes.cached || changes.transactionPage || changes.txPreview) {
+      this.refreshOutspends$.next();
     }
     if (changes.transactions || changes.addresses) {
       this.similarityMatches.clear();
@@ -227,10 +224,6 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
       }
 
       this.transactionsLength = this.transactions.length;
-
-      if (!this.txPreview) {
-        this.cacheService.setTxCache(this.transactions);
-      }
 
       const confirmedTxs = this.transactions.filter((tx) => tx.status.confirmed).length;
 
@@ -338,10 +331,6 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
         this.priceService.getBlockPrice$(this.blockTime, true, this.currency).pipe(
           tap((price) => this.transactions?.forEach((tx) => tx['price'] = price)),
         ).subscribe();
-      }
-      const txIds = this.transactions.filter((tx) => !tx._outspends).map((tx) => tx.txid);
-      if (txIds.length && !this.cached) {
-        this.refreshOutspends$.next(txIds);
       }
       if (this.stateService.networkSupportsLightning()) {
         const txIds = this.transactions.filter((tx) => !tx._channels).map((tx) => tx.txid);
@@ -457,25 +446,37 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
     }
   }
 
-  loadMoreInputs(tx: Transaction): void {
-    if (!tx['@vinLoaded'] && !this.txPreview) {
-      this.electrsApiService.getTransaction$(tx.txid)
-        .subscribe((newTx) => {
-          tx['@vinLoaded'] = true;
-          let temp = tx.vin;
-          tx.vin = newTx.vin;
-          tx.fee = newTx.fee;
-          for (const [index, vin] of temp.entries()) {
-            newTx.vin[index].isInscription = vin.isInscription;
-          }
-          this.ref.markForCheck();
-        });
-    }
-  }
-
   showMoreInputs(tx: Transaction): void {
-    this.loadMoreInputs(tx);
-    tx['@vinLimit'] = this.getVinLimit(tx, true);
+    if (this.loadingInputs.has(tx)) { return; }
+    const next = this.getVinLimit(tx, true);
+    if (tx['@vinLoaded'] || this.txPreview) {
+      tx['@vinLimit'] = next;
+      return;
+    }
+
+    // Leave the expand action available for retry if the full record is unavailable.
+    this.loadingInputs.add(tx);
+    this.failedInputs.delete(tx);
+    this.inputRequests.add(this.electrsApiService.getTransaction$(tx.txid).pipe(
+      timeout(10000),
+      defaultIfEmpty(null),
+      catchError(() => of(null)),
+    ).subscribe(newTx => {
+      this.loadingInputs.delete(tx);
+      this.ref.markForCheck();
+      if (!newTx || newTx.txid !== tx.txid || !Array.isArray(newTx.vin) || newTx.vin.length !== tx.vin.length ||
+          newTx.vin.some(vin => !vin || typeof vin !== 'object') || isSystemRecord(tx) !== isSystemRecord(newTx)) {
+        this.failedInputs.add(tx);
+        return;
+      }
+      tx.vin.forEach((vin, index) => newTx.vin[index].isInscription = vin.isInscription);
+      tx.vin = newTx.vin;
+      tx['@vinLoaded'] = true;
+      tx['@vinLimit'] = next;
+      tx.size = newTx.size ?? tx.size;
+      if (userFee(newTx) !== null) { tx.fee = newTx.fee; }
+      tx.feePerVsize = feePerByte(tx) ?? undefined;
+    }));
   }
 
   showMoreOutputs(tx: Transaction): void {
@@ -605,6 +606,8 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.inputRequests.unsubscribe();
+    this.queryParamsSubscription?.unsubscribe();
     this.outspendsSubscription.unsubscribe();
     this.currencyChangeSubscription?.unsubscribe();
     this.networkSubscription.unsubscribe();
@@ -612,17 +615,6 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   formatCat20Amount(amount: string | number | undefined, decimals: number | undefined): string {
-    if (!amount || decimals === undefined) {
-      return '0';
-    }
-    const amountNum = typeof amount === 'string' ? parseFloat(amount) : amount;
-    const divisor = Math.pow(10, decimals);
-    const formattedAmount = amountNum / divisor;
-
-    // Format with appropriate decimal places, removing trailing zeros
-    return formattedAmount.toLocaleString('en-US', {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: decimals
-    });
+    return formatTokenAmount(amount, decimals);
   }
 }

@@ -1,0 +1,36 @@
+:host {display:block;}
+.focus-body {font-size:14px;color:var(--text-muted);padding:10px 0 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+.focus-title,.find,.ref-tools,.chosen,.focus-foot,.who-choice,.match-trace {display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;}
+.focus-title,.match-trace {justify-content:space-between;}
+.focus-title b,.chosen b {color:#82ebe0;}
+p {margin:6px 0 0;font-size:13px;color:#eac384;}
+button,input {background:#101e34;border:1px solid #304867;color:#dce9ff;border-radius:7px;min-height:38px;padding:6px 10px;font:inherit;}
+:is(button,input,a):focus-visible {outline:2px solid #75e6d1;outline-offset:1px;}
+button:hover,.match-trace:hover {background:#1b3353;}
+button:disabled {opacity:.42;}
+.find,.choices,.chosen,.focus-foot,.ref-tools,.refs,.focus-stats {margin-top:10px;}
+.find input {font-size:16px;min-width:0;flex:1;}
+.find input::placeholder {color:#a4b7d5;}
+.choices {display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));}
+.who-choice {min-width:0;background:#101e35;min-height:42px;}
+.who-choice bdi,.who-name,.match-trace,.focus-stats strong {font-family:var(--data-font);}
+.who-choice strong,.ref-csv {margin-inline-start:auto;color:#76e4d6;}
+.who-choice small {color:#ffc278;}
+.who-name {flex:1 1 150px;min-width:0;line-height:1.5;}
+.focus-stats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#09172d;padding:10px;border-radius:8px;gap:10px;}
+.focus-stats strong {display:block;color:#f1f6ff;font-size:16px;line-height:1.45;}
+.focus-stats div:last-child strong {color:#85e6d7;}
+.ref-tools button[aria-pressed=true] {background:#123638;border-color:#489587;color:#89f6da;}
+.match-trace {border-top:1px solid #263954;min-height:40px;line-height:1.4;padding:6px;}
+.match-trace strong {color:#e0ebff;}
+.focus-foot bdi {font-family:var(--data-font);}
+.who-next,.who-prev {font-size:20px;min-width:40px;}
+@media(max-width:620px){
+  .focus-body,.focus-note {font-size:12px;}
+  .ref-tools,.focus-foot,.chosen,.who-choice {gap:5px;}
+  .focus-stats {gap:5px;padding:8px;}
+  .focus-stats strong {font-size:14px;}
+  .focus-stats span {display:block;min-height:2.8em;}
+  button {padding:5px 8px;min-height:40px;}
+  .match-trace {min-height:42px;}
+}

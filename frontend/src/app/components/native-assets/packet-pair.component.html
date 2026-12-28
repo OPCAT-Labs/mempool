@@ -1,0 +1,128 @@
+<section class="packet-pair">
+  <div class="packet-common">
+    @if (preview) {
+      <div class="packet-frame">
+        <img class="packet-image" [src]="left.src" [style.transform]="left.focus || null" alt="" />
+      </div>
+    }
+    <div class="packet-title">
+      @if (left.embeddedName && left.embeddedName === right.embeddedName) { <bdi class="packet-name">{{left.embeddedName}}</bdi> }
+      <strong i18n="@@packet1200.common">One file · two records</strong>
+      <span class="packet-size" dir="ltr">{{left.file.type}}@if (right.file.type !== left.file.type) { / {{right.file.type}}} · {{left.file.hex.length / 2 | number}} B</span>
+    @if (start !== null) {
+      <span class="packet-edge"><span i18n="@@packet1200.start">File starts at</span> <b class="packet-start">{{start}}</b></span>
+      @if (diff.changed && diff.last < start) {
+        <span class="packet-before" i18n="@@packet1200.before">All changes precede the file.</span>
+      }
+    }
+    </div>
+  </div>
+  <div class="packet-summary">
+    <span i18n="@@packet1200.envelopes">Envelope bytes</span>
+    <span><b class="packet-count">{{diff.changed | number}}</b> <span i18n="@@packet1200.changed">different</span></span>
+    <span><b class="packet-equal">{{diff.same | number}}</b> <span i18n="@@packet1200.same">same</span></span>
+  </div>
+  @if (diff.changed) {
+    <div class="packet-bounds">
+      @if (trait) {
+        <span><span i18n="@@packet1200.within">Only field that differs</span> · <strong class="packet-trait" dir="ltr">Trait Hash</strong></span>
+      }
+      <span i18n="@@packet1200.span">First to last difference (from 0)</span>
+      <bdi dir="ltr"><b class="packet-first">{{diff.first}}</b> – <b class="packet-last">{{diff.last}}</b></bdi>
+      <span class="packet-span" dir="ltr">{{diff.last - diff.first + 1 | number}} B</span>
+    </div>
+  }
+  <div class="packet-switch">
+    @if (diff.changed) {
+      <button type="button" class="packet-home" [attr.aria-pressed]="window[0].at===diff.first"
+        (click)="draw(diff.first)" i18n="@@packet1200.home">First change</button>
+    }
+    @if (start !== null) {
+      <button type="button" class="packet-file" [attr.aria-pressed]="window[0].at===start"
+        (click)="draw(start)" i18n="@@packet1200.file">File start</button>
+    }
+    <form class="packet-seeker" (submit)="$event.preventDefault();seek(jump.value);!invalid && (jump.value='')">
+      <input #jump class="packet-jump" type="text" inputmode="numeric" maxlength="7" placeholder="0–{{diff.size-1}}"
+        aria-label="Envelope offset" i18n-aria-label="@@packet1200.offset" [attr.aria-invalid]="invalid" (input)="invalid=false">
+      <button type="submit" class="packet-seek" i18n="@@packet1200.seek">Go to byte</button>
+    </form>
+    @if (invalid) { <span class="packet-limit" role="alert"><span i18n="@@packet1200.range">Enter a whole number</span> · 0–{{diff.size-1}}</span> }
+  </div>
+  <div class="packet-rails" dir="ltr">
+    @for (row of [{item:a,data:left},{item:b,data:right}]; track line; let line=$index) {
+      <div class="packet-rail">
+        <b class="packet-id">{{$first ? 'A' : 'B'}} · #{{row.item.localId}}</b>
+        <div class="packet-band" aria-hidden="true">
+          @for (cell of window; track cell.at) {
+            <i [class.current]="cell.at === selected.at" [class.changed]="cell.changed" [attr.data-at]="cell.at"
+              [attr.data-char]="cell.bytes[line] ? printable(cell.bytes[line]) : '–'" (click)="move(cell.at)"></i>
+          }
+        </div>
+        <span class="packet-length">{{row.data.packet.length / 2 | number}} B</span>
+      </div>
+    }
+  </div>
+  <div class="packet-track" dir="ltr">
+    <small class="packet-from">{{window[0].at}}</small>
+    <input #bar class="packet-slider" type="range" [min]="window[0].at" [max]="window[window.length-1].at"
+      [attr.aria-valuetext]="selected.at+' · A '+(selected.bytes[0] || '—')+' · B '+(selected.bytes[1] || '—')"
+      [value]="selected.at" (input)="move(bar.valueAsNumber)" aria-label="Envelope offset" i18n-aria-label="@@packet1200.offset">
+    <small class="packet-to">{{window[window.length-1].at}}</small>
+  </div>
+  <div class="packet-cursor" aria-live="polite">
+    <span i18n="@@packet1200.offset">Envelope offset</span>
+    <span>
+      <b class="packet-pointer">{{selected.at}}</b>
+      @if (insideTrait) {
+        <small class="packet-relative" dir="ltr"> · Trait Hash +{{selected.at-left.trait.at}}</small>
+      } @else if (start !== null && selected.at>=start) {
+        <small class="packet-relative" dir="ltr"> · <span i18n="@@packet1200.relative">File</span> +{{selected.at-start}}</small>
+      }
+    </span>
+    @for (byte of selected.bytes; track $index) {
+      <span dir="ltr" class="packet-value">{{$first ? 'A' : 'B'}} · <code class="packet-hex">{{byte || '—'}}</code> “<span class="packet-text">{{printable(byte)}}</span>”</span>
+    }
+    @if (selected.changed) {
+      <b class="packet-diff" i18n="@@packet1200.changed">different</b>
+    } @else {
+      <b class="packet-same" i18n="@@packet1200.same">same</b>
+    }
+    <div class="packet-skip">
+      <button type="button" class="packet-prev" (click)="adjacent(-1)" [disabled]="!diff.changed || selected.at<=diff.first" i18n="@@packet1200.prev">← Previous change</button>
+      <button type="button" class="packet-next" (click)="adjacent(1)" [disabled]="selected.at>=diff.last" i18n="@@packet1200.next">Next change →</button>
+    </div>
+  </div>
+  @if (trait) {
+    <details class="packet-values">
+      <summary i18n="@@packet1200.values">Trait Hash values · 64 ASCII characters each</summary>
+      @for (value of [left.trait.value, right.trait.value]; track $index) {
+        <div dir="ltr">{{$first ? 'A' : 'B'}}
+          <code class="packet-ascii">@for (ch of value; track $index) {<span [class.hot]="left.trait.value[$index] !== right.trait.value[$index]">{{ch}}</span>}</code>
+        </div>
+      }
+    </details>
+  }
+  <div class="packet-records">
+    @for (row of [{item:a,data:left},{item:b,data:right}]; track $index) {
+      <div class="packet-record" dir="ltr">
+        <a class="packet-identity" [routerLink]="[]" [title]="row.item.collectionId"
+          [queryParams]="{id:row.item.collectionId, nft:row.item.localId, origin:1}">
+          <b>{{$first ? 'A' : 'B'}} · #{{row.item.localId}}</b> <bdi>{{row.item.collectionId.slice(0,8)}}…{{row.item.collectionId.slice(-4)}}</bdi>
+        </a>
+        <a class="packet-mint" [routerLink]="['/tx' | relativeUrl, row.item.mintTxid]" [title]="row.item.mintTxid">
+          <span i18n="@@packet1200.mint">Mint</span> {{row.item.mintTxid.slice(0,8)}}…
+        </a>
+        @if (row.data.tx?.status?.confirmed && row.data.tx.status.block_height>0) {
+          <a class="packet-height" [routerLink]="['/block' | relativeUrl, row.data.tx.status.block_height]">
+            <span i18n="@@packet1200.block">Block</span> #{{row.data.tx.status.block_height}}
+          </a>
+        }
+        <a class="packet-source" [routerLink]="['/tx' | relativeUrl, row.item.commitTxid]" [queryParams]="{byte:'data-0'}"
+          fragment="bytes" [title]="row.item.commitTxid">
+          <span i18n="@@packet1200.source">Data · out 0</span> {{row.item.commitTxid.slice(0,8)}}…
+        </a>
+      </div>
+    }
+  </div>
+  <div class="packet-limitations" i18n="@@packet1200.limits">Matching bytes do not prove ownership or authenticity.</div>
+</section>

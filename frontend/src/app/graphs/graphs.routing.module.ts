@@ -16,6 +16,7 @@ import { PoolRankingComponent } from '@components/pool-ranking/pool-ranking.comp
 import { PoolComponent } from '@components/pool/pool.component';
 import { StartComponent } from '@components/start/start.component';
 import { StatisticsComponent } from '@components/statistics/statistics.component';
+
 import { DashboardComponent } from '@app/dashboard/dashboard.component';
 import { CustomDashboardComponent } from '@components/custom-dashboard/custom-dashboard.component';
 import { TreasuriesComponent } from '@components/treasuries/treasuries.component';
@@ -41,13 +42,7 @@ const routes: Routes = [
       {
         path: 'mining',
         data: { networks: ['bitcoin'] },
-        component: StartComponent,
-        children: [
-          {
-            path: '',
-            component: MiningDashboardComponent,
-          },
-        ],
+        component: MiningDashboardComponent,
       },
       {
         path: 'acceleration',
@@ -80,13 +75,7 @@ const routes: Routes = [
       {
         path: 'mempool-block/:id',
         data: { networks: ['bitcoin', 'liquid'] },
-        component: StartComponent,
-        children: [
-          {
-            path: '',
-            component: MempoolBlockComponent,
-          },
-        ],
+        component: MempoolBlockComponent,
       },
       {
         path: 'address/:id',

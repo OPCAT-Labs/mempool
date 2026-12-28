@@ -7,7 +7,11 @@
     </div>
 
     <ng-container *ngIf="!rbfTransaction || rbfTransaction?.size || tx">
-      <h1 i18n="shared.transaction">Transaction</h1>
+      @if (isSystemRecord(tx)) {
+        <h1 i18n="@@opcat.systemRecord">System record #0</h1>
+      } @else {
+        <h1 i18n="shared.transaction">Transaction</h1>
+      }
 
       <span class="tx-link">
         <span class="txid">
@@ -18,6 +22,9 @@
       </span>
 
       <div class="container-buttons">
+        @if (tx?.status?.confirmed && !isLoadingTx && !isCached && !error && !replaced && !isSystemRecord(tx)) {
+          <img data-d17="success" src="/resources/opcat/mascot/success.svg" width="100" height="40" alt="">
+        }
         <app-confirmations
           *ngIf="tx"
           [chainTip]="latestBlock?.height"
@@ -30,6 +37,14 @@
     </ng-container>
   </div>
   <div class="clearfix"></div>
+
+  @if (invalidPosition) {
+    <div class="alert position-warning" role="status">
+      <span i18n="@@locate500.badIndex">Use one valid input or output index.</span>
+      <a [routerLink]="['/tx' | relativeUrl, txId]" queryParamsHandling="preserve"
+        i18n="@@locate500.onlyTx">View transaction only</a>
+    </div>
+  }
 
   @if (!error) {
     <app-transaction-details
@@ -60,6 +75,10 @@
       (accelerateClicked)="onAccelerateClicked()"
       (toggleCpfp$)="this.showCpfpDetails = !this.showCpfpDetails"
     ></app-transaction-details>
+    @if (tx && !isLoadingTx && !isCached && network !== 'liquid' && network !== 'liquidtestnet') {
+      <app-input-join [tx]="tx"></app-input-join>
+      <app-byte-tape [tx]="tx"></app-byte-tape>
+    }
   }
 
   <span id="accelerate"></span>
@@ -123,13 +142,19 @@
 
       <button type="button" class="btn btn-outline-info flow-toggle btn-sm float-right" (click)="toggleGraph()" i18n="hide-diagram">Hide diagram</button>
 
+      <button type="button" class="btn btn-outline-info btn-sm float-right mr-2 trace-toggle"
+        [attr.aria-pressed]="traceMode" (click)="traceMode = !traceMode">
+        @if (traceMode) { <span i18n="@@wave.block.graph">Flow diagram</span> }
+        @else { <span i18n="@@wave.block.trace">Trace UTXOs</span> }
+      </button>
       <div class="clearfix"></div>
-
-      <div class="box">
+      <app-utxo-trace *ngIf="traceMode && tx" [source]="tx" [initial]="tracePort"
+        [origin]="isCached ? null : outputs" (refreshOrigin)="refreshOutputs$.next()"></app-utxo-trace>
+      <div class="box" [hidden]="traceMode">
         <div class="graph-container" #graphContainer>
           <tx-bowtie-graph
             [tx]="tx"
-            [cached]="isCached"
+            [outspends]="outputs.rows"
             [width]="graphWidth"
             [height]="graphHeight"
             [lineLimit]="inOutLimit"
@@ -170,7 +195,14 @@
     </div>
 
 
-    <app-transactions-list #txList [transactions]="[tx]" [cached]="isCached" [errorUnblinded]="errorUnblinded" [inputIndex]="inputIndex" [outputIndex]="outputIndex" [transactionPage]="true"></app-transactions-list>
+    @if (outputUnavailable) {
+      <div class="mb-2 d-flex align-items-center flex-wrap" role="status">
+        <span class="mr-2" i18n="@@wave.block.unknown">Spend status unavailable</span>
+        <button type="button" class="btn btn-sm btn-outline-info refresh-spends"
+                (click)="refreshOutputs$.next()" i18n="@@wave.block.refresh">Refresh status</button>
+      </div>
+    }
+    <app-transactions-list #txList [transactions]="[tx]" [outputStates]="outputs.rows" [cached]="isCached" [errorUnblinded]="errorUnblinded" [inputIndex]="inputIndex" [outputIndex]="outputIndex" [transactionPage]="true"></app-transactions-list>
 
     <div class="title text-left">
       <h2 i18n="transaction.details|Transaction Details">Details</h2>
@@ -200,7 +232,7 @@
               </tr>
               <tr>
                 <td i18n="transaction.hex">Transaction hex</td>
-                <td><a target="_blank" href="{{ network === '' ? '' : '/' + network }}/api/tx/{{ txId }}/hex"><fa-icon [icon]="['fas', 'external-link-alt']" [fixedWidth]="true"></fa-icon></a></td>
+                <td><a target="_blank" [href]="('/api/tx/' + txId + '/hex') | relativeUrl" rel="noopener"><fa-icon [icon]="['fas', 'external-link-alt']" [fixedWidth]="true"></fa-icon></a></td>
               </tr>
             </tbody>
           </table>
@@ -321,6 +353,7 @@
   </ng-template>
 
   <ng-template [ngIf]="error && !loadingCachedTx">
+    @if (error.status === 404) { <img data-d17="lost" src="/resources/opcat/mascot/lost.svg" width="175" height="70" alt=""> }
 
     <div class="text-center" *ngIf="waitingForTransaction; else errorTemplate">
       <h3 i18n="transaction.error.transaction-not-found">Transaction not found.</h3>
@@ -329,10 +362,14 @@
     </div>
 
     <ng-template #errorTemplate>
-      <app-http-error [error]="error">
+      <div class="text-center" role="alert">
         <span i18n="transaction.error.loading-transaction-data">Error loading transaction data.</span>
-      </app-http-error>
+        @if (error.status > 0) { <span class="ms-1" dir="ltr">HTTP {{ error.status }}</span> }
+      </div>
     </ng-template>
+    <div class="text-center mt-3">
+      <button type="button" class="btn btn-lg btn-outline-info tx-retry" (click)="retryTransaction()" i18n>Retry</button>
+    </div>
   </ng-template>
 
 </div>

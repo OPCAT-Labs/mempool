@@ -1,0 +1,4 @@
+@import url('./brand.css');
+/* The previous bundle applied network tints to its single-colour symbol. */
+.shell-head .wordmark img[src="/resources/opcat/mark.svg"],
+footer .labs img[src="/resources/opcat/mark.svg"] { filter: none !important; }

@@ -28,7 +28,7 @@ export class AmountComponent implements OnInit, OnDestroy {
   @Input() forceBlockConversion: boolean = false; // true = displays fiat price as 0 if blockConversion is undefined instead of falling back to conversions
 
   constructor(
-    private stateService: StateService,
+    protected readonly stateService: StateService,
     private cd: ChangeDetectorRef,
   ) {
     this.currencySubscription = this.stateService.fiatCurrency$.subscribe((fiat) => {

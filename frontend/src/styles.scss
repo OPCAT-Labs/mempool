@@ -1412,3 +1412,12 @@ a {
 button {
   touch-action: manipulation;
 }
+
+@import 'opcat';
+
+@import 'explorer-pages';
+
+body:has(app-master-page) { background: #090e1c; }
+app-master-page main.overview {padding-bottom: 0;}
+app-master-page main.overview app-clipboard .btn-link path {fill:#7691b9}
+app-master-page main.overview app-clipboard .copied-message {background:#172642; border-color:#34466b; color:white}

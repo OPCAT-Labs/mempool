@@ -1,0 +1,432 @@
+@if (page$ | async; as state) {
+  <section class="container native-assets" aria-labelledby="assets-title">
+    <div class="asset-heading">
+      <h1 id="assets-title" i18n>Native assets</h1>
+      @if (state.result?.tip != null) {
+        <span class="tip" i18n>Indexed through block <a [routerLink]="['/block' | relativeUrl, state.result.tip]">#{{ state.result.tip | number }}</a></span>
+      }
+    </div>
+    <p class="hint" i18n>Names and symbols can repeat. Check the asset ID to distinguish them.</p>
+
+    <div class="asset-panel">
+      <nav class="asset-tabs" aria-label="Asset type" i18n-aria-label>
+        <a [routerLink]="['/tokens' | relativeUrl]" [attr.aria-current]="!collections ? 'page' : null">
+          <span i18n>CAT20 tokens</span>
+          <span class="count">{{ ((collections ? (otherTotal$ | async) : state.result?.total) | number) ?? '—' }}</span>
+        </a>
+        <a [routerLink]="['/collections' | relativeUrl]" [attr.aria-current]="collections ? 'page' : null">
+          <span i18n>CAT721 collections</span>
+          <span class="count">{{ ((collections ? state.result?.total : (otherTotal$ | async)) | number) ?? '—' }}</span>
+        </a>
+      </nav>
+
+      @if (state.result; as list) {
+        @if (list.assets.length) {
+          @if (!state.id) {
+            @if (list.launches.length || list.firstMints.length) {
+              <section class="issue-map">
+                <header>
+                  <div class="issue-axis" role="group" i18n-aria-label="@@orbit.protocol.axis" aria-label="Block grouping">
+                    <button type="button" [attr.aria-pressed]="issueKey==='height'" [disabled]="!list.launches.length"
+                      (click)="issueHeight=null;issueKey='height'" i18n="@@polish14.asset.deploy">Deployments</button>
+                    <button type="button" [attr.aria-pressed]="issueKey==='mint'" [disabled]="!list.firstMints.length"
+                      (click)="issueHeight=null;issueKey='mint'" i18n="@@polish14.asset.first">First mints</button>
+                  </div>
+                  <small i18n="@@polish14.asset.axis">This page · select a block to filter</small>
+                </header>
+                <div class="issue-rail" dir="ltr" #issueRail>
+                  @for(node of issueKey==='height' ? list.launches : list.firstMints; track node.height) {
+                    <button class="issue-node" (keydown)="focusIssue($event, $index, issueRail)" type="button" [attr.data-height]="node.height" [attr.aria-pressed]="issueHeight===node.height"
+                      (click)="issueHeight=issueHeight===node.height ? null : node.height">
+                      <span class="crystals">
+                        @for(asset of (node.assets.length > 2 ? node.assets.slice(0,1) : node.assets);track asset.id) {
+                          <svg class="shard" viewBox="0 0 40 48" [style.color]="'hsl('+asset.hue+',95%,71%)'">
+                            <title>{{asset.name}} · {{asset.id}}</title>
+                            <path d="M20 3 36 17 20 44 4 17Z" fill="currentColor" stroke="#dbf4ff"/>
+                            <path d="M20 3V44L4 17Z" fill="#123562" opacity=".53"/>
+                            <path d="M4 17 20 22 36 17 20 3Z" fill="#f2f9ff" opacity=".36"/>
+                            <path d="M14 10 20 5 30 14M4 17 20 22 36 17" stroke="#fff" fill="none"/>
+                          </svg>
+                        }
+                        @if (node.assets.length > 2) { <b class="group-size">×{{node.assets.length}}</b> }
+                      </span>
+                      <span>#{{node.height}}</span>
+                    </button>
+                  } @empty {
+                    <span i18n="@@orbit.protocol.absent">No recorded blocks on this page</span>
+                  }
+                </div>
+                @if(issueHeight!==null) {
+                  <div class="issue-result" aria-live="polite">
+                    <a [routerLink]="['/block' | relativeUrl,issueHeight]">#{{issueHeight}} ↗</a>
+                    <span>{{visibleAssets(list.assets).length}} / {{list.assets.length}}</span>
+                    @if(visibleAssets(list.assets).length>=2 && visibleAssets(list.assets).length<=3) {
+                      <button type="button" class="group-compare" [disabled]="!issuePicks(list.assets)"
+                        (click)="picks=issuePicks(list.assets) || picks" i18n="@@orbit.protocol.group">Compare these matches</button>
+                    }
+                    <button type="button" (click)="issueHeight=null" i18n="@@orbit.protocol.reset">Clear block filter</button>
+                  </div>
+                }
+              </section>
+            }
+            <div class="asset-tools" #tools>
+              <input #filterInput class="asset-filter" type="search" maxlength="128" [value]="filter"
+                     (input)="filter = $any($event.target).value" (keydown)="openTarget($event, tools)" (keydown.escape)="filter = ''"
+                     placeholder="Name, ID, hash or #block on this page" i18n-placeholder="@@polish14.asset.filter"
+                     aria-label="Name, ID, hash or #block on this page" i18n-aria-label="@@polish14.asset.filter">
+              @if (targetId; as id) {
+                <a class="direct-id" [routerLink]="collections ? ['/collections' | relativeUrl] : ['/cat20' | relativeUrl, id]"
+                  [queryParams]="collections ? {id} : null" i18n="@@wave.protocol.openId">Open this asset ID →</a>
+              }
+              <select class="asset-sort" [value]="order" (change)="order = $any($event.target).value"
+                      aria-label="Sort this page" i18n-aria-label="@@night.protocol.sort">
+                <option value="index" i18n="@@night.protocol.indexOrder">Index order</option>
+                <option value="oldest" i18n="@@night.protocol.oldest">Oldest on page</option>
+                <option value="lag" i18n="@@night.protocol.longest">Longest mint delay</option>
+              </select>
+              <button type="button" class="reveal-ids" [attr.aria-pressed]="fullIds" (click)="fullIds = !fullIds" i18n="@@night.protocol.fullIds">Full IDs</button>
+              <button type="button" class="save-assets" [disabled]="!visibleAssets(list.assets).length" (click)="downloadAssets(list)" i18n="@@wave.protocol.save">Export matches · JSON</button>
+            </div>
+            <div class="mint-modes">
+              <span i18n="@@wave.protocol.delay">First mint on this page</span>
+              <div aria-hidden="true">@for (n of list.groups; track $index) {<i [style.flex]="n"></i>}</div>
+              @for (n of list.groups; track $index) {
+                <button type="button" [disabled]="!n" [attr.aria-pressed]="mintGroup === $index" (click)="mintGroup = mintGroup === $index ? null : $index">
+                  @switch ($index) {
+                    @case (0) { <span i18n="@@wave.protocol.same">Same block</span> }
+                    @case (1) { <span i18n="@@wave.protocol.later">Later</span> }
+                    @default { <span i18n="@@wave.protocol.unknown">Unknown</span> }
+                  } · {{ n }}
+                </button>
+              }
+            </div>
+            @if (filter.trim() || mintGroup !== null || issueHeight !== null) {
+              <div class="filter-summary">
+                <span><span i18n="@@night.protocol.onPage">Matches on page</span> · {{ visibleAssets(list.assets).length }} / {{ list.assets.length }}</span>
+                <button type="button" (click)="clearFilters(); filterInput.focus()" i18n="@@polish14.asset.reset">Clear all filters</button>
+              </div>
+            }
+          }
+          @if (picks.length) {
+            <aside class="comparison">
+              <header><span i18n="@@wave.protocol.compare">Compare assets</span> · {{picks.length}} / 3
+                <button type="button" (click)="picks = []" i18n="@@wave.protocol.clear">Clear</button>
+              </header>
+              <div>
+                @for (row of picks; track row.id) {
+                  <article>
+                    <bdi>{{row.name}}</bdi>
+                    <button type="button" (click)="pick(row)" i18n="@@wave.protocol.remove">Remove</button>
+                    <a [routerLink]="['/tx' | relativeUrl, row.outpoint]" [title]="row.id">{{row.id.slice(0,9)}}…{{row.id.slice(-7)}}</a>
+                    <span i18n="@@wave.protocol.deploy">Deployment block</span>
+                    @if (row.height !== null) {
+                      <a [routerLink]="['/block' | relativeUrl, row.height]">#{{row.height | number}}</a>
+                    } @else { <b class="unknown-height">—</b> }
+                    <span i18n="@@wave.protocol.delayBlocks">Blocks to first mint</span>
+                    <b>{{row.lag === null ? '—' : '+' + (row.lag | number)}}</b>
+                    @if (row.contract) {
+                      <span i18n="@@wave.protocol.contract">Asset contract</span>
+                      <a class="script" [routerLink]="['/address' | relativeUrl, row.contract]" [title]="row.contract">{{row.contract.slice(0,7)}}…{{row.contract.slice(-6)}}</a>
+                    }
+                    @if (row.minter) {
+                      <span i18n="@@night.protocol.minter">Minter contract</span>
+                      <a class="script" [routerLink]="['/address' | relativeUrl, row.minter]" [title]="row.minter">{{row.minter.slice(0,7)}}…{{row.minter.slice(-6)}}</a>
+                    }
+                  </article>
+                }
+              </div>
+            </aside>
+            @if (picks.length > 1) {
+              <section class="script-print">
+                <header>
+                  <select class="strip-type issue-select" [value]="stripType" (change)="changeStrip($any($event.target).value)"
+                          i18n-aria-label="@@orbit.protocol.record" aria-label="Compare by">
+                    <option value="contract" i18n="@@orbit.protocol.contract">Asset contract · script hash</option>
+                    <option value="minter" i18n="@@orbit.protocol.minter">Minter · script hash</option>
+                    <option value="deployment" i18n="@@orbit.protocol.deployment">Deployment · transaction ID</option>
+                  </select>
+                  @if (distinctScripts !== null) {
+                    <span class="strip-summary">
+                      <b>{{distinctScripts}} / {{strips.length}}</b>
+                      <span i18n="@@orbit.protocol.distinct">distinct · matching bytes underlined</span>
+                    </span>
+                  } @else { <span i18n="@@orbit.protocol.incomplete">Incomplete records</span> }
+                </header>
+                @for (strip of strips; track strip.id) {
+                  <div class="byte-line" dir="ltr">
+                    <span [title]="strip.id">{{strip.id.slice(0,6)}}…{{strip.id.slice(-7)}}</span>
+                    <div class="byte-grid">
+                      @for (byte of strip.bytes; track $index) {
+                        <span class="byte" [class.diff]="differingBytes[$index]" [class.same]="differingBytes[$index]===false" [style.--tone]="byte.hue">{{byte.value}}</span>
+                      } @empty { <span>—</span> }
+                    </div>
+                  </div>
+                }
+                <button type="button" class="save-comparison" (click)="downloadAssets()" i18n="@@orbit.protocol.export">Save comparison · JSON</button>
+              </section>
+            }
+          }
+          @if (collections && state.id && linkedLocalId === null) {
+            <app-art-sheet [id]="list.assets[0].id" [label]="list.assets[0].name"
+              [contract]="list.assets[0].contract" [minter]="list.assets[0].minter"></app-art-sheet>
+          }
+          <table class="asset-grid" [class.full-ids]="fullIds">
+            <thead>
+              <tr>
+                <th scope="col" i18n>Asset</th>
+                <th scope="col" i18n>Asset ID</th>
+                <th scope="col" i18n>Deployed</th>
+                <th scope="col" i18n>First mint</th>
+                <th scope="col" i18n>Deployment transaction</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (asset of visibleAssets(list.assets); track asset.id) {
+                <tr class="asset-row" [class.expanded]="expandedId === asset.id">
+                  <th scope="row">
+                    <ng-template #identity>
+                      @if (collections) {
+                        <svg class="symbol" [style.color]="'hsl(' + asset.hue + ', 62%, 44%)'" viewBox="-1.5 -1.5 8 8" aria-hidden="true">
+                          <rect x="-1.5" y="-1.5" width="8" height="8" rx="2" fill="currentColor" opacity=".1" />
+                          <path [attr.d]="asset.icon" fill="currentColor" />
+                        </svg>
+                      } @else {
+                        <app-token-icon [tokenId]="asset.iconId" [symbol]="asset.symbol" [name]="asset.name" [size]="36"></app-token-icon>
+                      }
+                      <span class="identity">
+                        <bdi [title]="asset.name">{{ asset.name }}</bdi>
+                        <bdi [title]="asset.symbol"><span class="asset-symbol">{{ asset.symbol }}</span>
+                          @if (list.duplicates.has(asset.name.toLowerCase())) {
+                            <span class="duplicate-name" i18n="@@night.protocol.duplicate">Same name on page</span>
+                          } @else if (sharedSymbol(list, asset)) {
+                            <span class="shared-symbol" i18n="@@polish14.asset.sameSymbol">Same ticker on page</span>
+                          }
+                        </bdi>
+                      </span>
+                    </ng-template>
+                    @if (collections) {
+                      <button class="asset-name" type="button" (click)="toggleDetails(asset.id)" [attr.aria-expanded]="expandedId === asset.id">
+                        <ng-container *ngTemplateOutlet="identity"></ng-container>
+                        <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" /></svg>
+                      </button>
+                    } @else {
+                      <a class="asset-name" [routerLink]="['/cat20' | relativeUrl, asset.id]">
+                        <ng-container *ngTemplateOutlet="identity"></ng-container>
+                      </a>
+                    }
+                  </th>
+                  <td class="asset-id">
+                    <span class="mobile-label" i18n>Asset ID</span>
+                    <a class="hash" [routerLink]="['/tx' | relativeUrl, asset.outpoint]" [title]="asset.id">{{ fullIds ? asset.id : asset.id.slice(0, 8) + '…' + asset.id.slice(-8) }}</a>
+                    <app-clipboard [text]="asset.id"></app-clipboard>
+                    @if (!state.id) {
+                      <button type="button" class="pick-asset" [disabled]="picks.length >= 3 && !picked(asset.id)"
+                        [attr.aria-pressed]="picked(asset.id)" (click)="pick(asset)" i18n="@@wave.protocol.pick">Compare</button>
+                    }
+                  </td>
+                  <td>
+                    <span class="mobile-label" i18n>Deployed</span>
+                    @if (asset.height != null) {
+                      <a [routerLink]="['/block' | relativeUrl, asset.height]">#{{ asset.height | number }}</a>
+                    } @else { — }
+                  </td>
+                  <td>
+                    <span class="mobile-label" i18n>First mint</span>
+                    @if (asset.mint != null) {
+                      <a [routerLink]="['/block' | relativeUrl, asset.mint]">#{{ asset.mint | number }}</a>
+                      @if (order === 'lag' && asset.lag != null) {
+                        <small class="mint-lag">+{{ asset.lag | number }} <span i18n="@@night.protocol.blocks">blocks</span></small>
+                      }
+                    } @else { — }
+                  </td>
+                  <td class="deployment">
+                    <span class="mobile-label" i18n>Deployment tx</span>
+                    @if (asset.deployment) {
+                      <a class="hash" [routerLink]="['/tx' | relativeUrl, asset.deployment]" [title]="asset.deployment">{{ fullIds ? asset.deployment : asset.deployment.slice(0, 8) + '…' + asset.deployment.slice(-6) }}</a>
+                    } @else { — }
+                  </td>
+                </tr>
+                @if (expandedId === asset.id) {
+                  <tr class="collection-details">
+                    <td colspan="5">
+                      @if (details$ | async; as details) {
+                        <dl>
+                          <div><dt i18n>NFT supply</dt><dd>{{ details.supply ?? '—' }}</dd></div>
+                          <div><dt i18n="@@wave.protocol.nftMinted">NFTs minted</dt><dd class="collection-minted">{{ details.minted ?? '—' }}</dd></div>
+                          <div><dt i18n>Holders</dt><dd>{{ (details.holders | number) ?? '—' }}</dd></div>
+                          <div><dt i18n>Transactions</dt><dd>{{ (details.transactions | number) ?? '—' }}</dd></div>
+                          @if (asset.contract) {
+                            <div>
+                              <dt i18n="@@night.protocol.collectionContract">Collection contract</dt>
+                              <dd>
+                                <a class="hash" [routerLink]="['/address' | relativeUrl, asset.contract]" [title]="asset.contract">{{ asset.contract.slice(0, 8) }}…{{ asset.contract.slice(-6) }}</a>
+                                <app-clipboard [text]="asset.contract"></app-clipboard>
+                              </dd>
+                            </div>
+                          }
+                          @if (asset.minter) {
+                            <div>
+                              <dt i18n="@@night.protocol.minter">Minter contract</dt>
+                              <dd>
+                                <a class="hash" [routerLink]="['/address' | relativeUrl, asset.minter]" [title]="asset.minter">{{ asset.minter.slice(0, 8) }}…{{ asset.minter.slice(-6) }}</a>
+                                <app-clipboard [text]="asset.minter"></app-clipboard>
+                              </dd>
+                            </div>
+                          }
+                          @if (!state.id) {
+                            <div class="detail-link">
+                              <a [routerLink]="[]" [queryParams]="{id: asset.id}" i18n>Open collection</a>
+                            </div>
+                          }
+                        </dl>
+                        <div class="inspect-actions">
+                          @if (linkedLocalId === null && details.minted && details.minted !== '0') {
+                            <a class="zero-id" [routerLink]="[]" [queryParams]="{id: asset.id, nft: 0}" i18n="@@origin700.zero">Look up NFT #0 ↗</a>
+                          }
+                          <button class="collection-history" type="button" [attr.aria-expanded]="!!activity$" (click)="loadActivity(asset.id)" i18n="@@night.protocol.history">Recent transactions</button>
+                          <button class="collection-holders" type="button" [attr.aria-expanded]="!!leaders$" (click)="loadLeaders(asset.id)" i18n="@@night.protocol.leaders">Top holders</button>
+                        </div>
+                        <ng-template #panelFailure>
+                          <div role="alert">
+                            <span i18n="@@night.protocol.unavailable">Index data unavailable.</span>
+                            <button type="button" class="btn btn-sm btn-outline-primary" (click)="retryPanel.next()" i18n="@@night.sky.retry">Retry</button>
+                          </div>
+                        </ng-template>
+                        @if (leaders$) {
+                          <div class="activity-results leader-list">
+                            @if (leaders$ | async; as ranks) {
+                              @if (ranks.holders) {
+                                @for (holder of ranks.holders; track holder.address) {
+                                  <div class="leader">
+                                    <a [routerLink]="['/address' | relativeUrl, holder.address]" [title]="holder.address">{{holder.address.slice(0, 8)}}…{{holder.address.slice(-6)}}</a>
+                                    <span>{{holder.balance}} NFT</span>
+                                    <button type="button" class="leader-inspect" (click)="nftLookup.inspectHolder(holder.address)"
+                                      i18n="@@wave.protocol.inspectHolder">Inspect</button>
+                                    @if (holder.percentage != null) {
+                                      <b>{{holder.percentage | number:'1.0-2'}}%</b>
+                                      <i aria-hidden="true" [style.width.%]="holder.percentage"></i>
+                                    }
+                                  </div>
+                                } @empty { <span i18n="@@night.protocol.noOwners">No holders indexed.</span> }
+                              } @else { <ng-container *ngTemplateOutlet="panelFailure"></ng-container> }
+                            } @else { <span role="status" i18n="@@night.protocol.lookup">Loading…</span> }
+                          </div>
+                        }
+                        @if (activity$) {
+                          <div class="activity-results">
+                            @if (activity$ | async; as history) {
+                              @if (history.txs) {
+                                @for (tx of history.txs; track tx) {
+                                  <a [routerLink]="['/tx' | relativeUrl, tx]">{{tx}}</a>
+                                } @empty { <span i18n="@@night.protocol.noTx">No transactions indexed.</span> }
+                              } @else { <ng-container *ngTemplateOutlet="panelFailure"></ng-container> }
+                            } @else { <span role="status" i18n="@@night.protocol.lookup">Loading…</span> }
+                          </div>
+                        }
+                        @if (!linkedLocalId && details.minted && details.minted !== '0' && details.minted !== '1') {
+                          <a class="pair-start" [routerLink]="[]" [queryParams]="{id:asset.id,nft:0,pair:1}" i18n="@@pair900.start">Compare #0 and #1 →</a>
+                        }
+                        <app-nft-inspector #nftLookup [initialId]="linkedLocalId" [minter]="asset.minter" [contract]="asset.contract" [collection]="asset.id"></app-nft-inspector>
+                        @if (details.supply === undefined || details.minted === undefined || details.holders === undefined || details.transactions === undefined) {
+                          <span role="status" i18n>Loading collection details…</span>
+                        }
+                        @if (details.supply === null || details.minted === null || details.holders === null || details.transactions === null) {
+                          <span role="status" i18n>Some collection data is unavailable.</span>
+                          <button type="button" class="btn btn-sm btn-outline-primary" (click)="retryStats.next()" i18n="@@night.sky.retry">Retry</button>
+                        }
+                      }
+                    </td>
+                  </tr>
+                }
+              } @empty {
+                <tr><td colspan="5" class="no-hits" i18n="@@night.protocol.emptyFilter">No matches on this page.</td></tr>
+              }
+            </tbody>
+          </table>
+          <div class="page-footer">
+            @if (state.id) {
+              <a [routerLink]="['/collections' | relativeUrl]" i18n>View all collections</a>
+            } @else {
+              @if (filter.trim() || mintGroup !== null || issueHeight !== null) {
+                <span role="status"><span i18n="@@night.protocol.onPage">Matches on page</span> · {{ visibleAssets(list.assets).length }} / {{ list.assets.length }}</span>
+              } @else {
+                <span i18n>{{ list.offset + 1 | number }}–{{ list.offset + list.assets.length | number }} of {{ list.total | number }}</span>
+              }
+            }
+            @if (!state.id && list.pages > 1) {
+              <form class="page-jump" (submit)="$event.preventDefault(); jump(pageNumber.valueAsNumber, list.pages)">
+                <label>
+                  <span i18n="@@night.protocol.page">Page</span>
+                  <input #pageNumber type="number" inputmode="numeric" required min="1" [max]="list.pages" [value]="list.page">
+                </label>
+                <span>/ {{ list.pages | number }}</span>
+                <button type="submit" i18n="@@night.protocol.go">Go</button>
+              </form>
+              <nav aria-label="Asset pages" i18n-aria-label>
+                <a [routerLink]="list.page > 1 ? [] : null" [queryParams]="{page: list.page - 1}" [attr.aria-disabled]="list.page === 1" aria-label="Previous page" i18n-aria-label>‹</a>
+                @if (list.visiblePages[0] > 1) {
+                  <a [routerLink]="[]" [queryParams]="{page: 1}">1</a>
+                  @if (list.visiblePages[0] > 2) { <span>…</span> }
+                }
+                @for (n of list.visiblePages; track n) {
+                  <a [routerLink]="[]" [queryParams]="{page: n}" [attr.aria-current]="list.page === n ? 'page' : null">{{ n }}</a>
+                }
+                @if (list.visiblePages[2] < list.pages) {
+                  @if (list.visiblePages[2] < list.pages - 1) { <span>…</span> }
+                  <a [routerLink]="[]" [queryParams]="{page: list.pages}">{{ list.pages }}</a>
+                }
+                <a [routerLink]="list.page < list.pages ? [] : null" [queryParams]="{page: list.page + 1}" [attr.aria-disabled]="list.page === list.pages" aria-label="Next page" i18n-aria-label>›</a>
+              </nav>
+            }
+          </div>
+        } @else if (list.total) {
+          <div class="message">
+            <span i18n>This page is outside the available range.</span>
+            <a [routerLink]="[]" [queryParams]="{page: 1}" i18n>Go to the first page</a>
+            @if (list.pages > 1) {
+              <a class="last-page" [routerLink]="[]" [queryParams]="{page: list.pages}"><span i18n="@@polish14.asset.last">Last page</span> · {{list.pages | number}}</a>
+            }
+          </div>
+        } @else {
+          <div class="message" i18n>No assets indexed yet.</div>
+        }
+      } @else if (state.loading) {
+        <div class="message" role="status">
+          <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          <span i18n>Loading assets…</span>
+        </div>
+      } @else if (state.issue === 'invalid') {
+        <div class="message asset-invalid" role="alert">
+          <span i18n="@@assets.collectionInvalid">Enter a valid CAT721 collection ID.</span>
+          <a [routerLink]="['/collections' | relativeUrl]" i18n>View all collections</a>
+        </div>
+      } @else {
+        <div class="message" [attr.role]="state.issue === 'missing' ? 'status' : 'alert'"
+          [class.asset-missing]="state.issue === 'missing'" [class.asset-failure]="state.issue === 'failure'">
+          @if (state.id) {
+            @if (state.issue === 'missing') {
+              <span i18n="@@assets.collectionMissing">This network has no indexed CAT721 collection for this ID.</span>
+            } @else {
+              <span i18n="@@assets.collectionUnavailable">CAT721 collection data is temporarily unavailable.</span>
+            }
+            <a [routerLink]="['/collections' | relativeUrl]" i18n>View all collections</a>
+          } @else {
+            <span i18n>Couldn’t load assets from the indexer.</span>
+          }
+          <button class="btn btn-primary btn-sm" type="button" (click)="retry.next()" i18n>Try again</button>
+        </div>
+      }
+      @if (collections && !state.id && !network.network && state.result?.assets.length) {
+        <details class="art-examples">
+          <summary i18n="@@pair900.examples">Compare on-chain art</summary>
+          <div class="pair-launch">
+            <a class="art-example" [routerLink]="[]" [queryParams]="{id:'ade622fbb6e56860a3125893db89dbe036d5fcc96a44f8c1425feebcbc67e30c_0',gallery:0}" i18n="@@art1000.demo">Gallery · six Grum Hand images →</a>
+            <a class="art-names" [routerLink]="[]" [queryParams]="{id:'86b1e0ea11e7621c4ba9340b194f7e4f9ec79728c9f1ab4d77e9bbcc15cef77f_0',gallery:0,peer:'0dd8c2068fe9c0bbc537d75b6e2180bedb0b1dfce6bb006a3547af1c3138841f_0'}" i18n="@@art1000.names">Two collections · Avatar #0 →</a>
+            <a class="pair-example" [routerLink]="[]" [queryParams]="{id:'ade622fbb6e56860a3125893db89dbe036d5fcc96a44f8c1425feebcbc67e30c_0',nft:0,pair:1}">Grum Hand · #0 / #1 ↗</a>
+            <a class="pair-alt-example" [routerLink]="[]" [queryParams]="{id:'86b1e0ea11e7621c4ba9340b194f7e4f9ec79728c9f1ab4d77e9bbcc15cef77f_0',nft:0,pair:'0dd8c2068fe9c0bbc537d75b6e2180bedb0b1dfce6bb006a3547af1c3138841f_0.0'}">ClawChat Avatar · #0 / #0 ↗</a>
+          </div>
+        </details>
+      }
+    </div>
+  </section>
+}

@@ -1,0 +1,14 @@
+:host,
+svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+:host([data-metric='bytes']) .building,
+:host([data-metric='fees']) .building,
+:host([data-metric='bytes']) .right,
+:host([data-metric='fees']) .left,
+:host([data-metric='count']) .annex {
+  opacity: 0.32;
+}

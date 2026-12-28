@@ -1,62 +1,252 @@
-:host ::ng-deep {
-  .dropdown-item {
-    white-space: nowrap;
-  }
-  .dropdown-menu {
-    width: calc(100% - 34px);
-  }
-  @media (min-width: 768px) {
-    .dropdown-menu {
-      width: 410px;
-    }
-  }
+:host {
+  display: block;
+  min-width: 0;
+  color-scheme: dark;
+  --lens: 18px;
+  --space: 10px;
+  --edge: 13px;
+  --submit: 30px;
+  --type: 14px;
 }
 
 form {
-  margin-top: 5px;
-  @media (min-width: 564px) {
-    margin-right: -5px;
-  }
-  @media (min-width: 992px) {
-    width: 100%;
-  }
+  position: relative;
+  width: 100%;
+  margin: 0;
 
-  &.hamburgerOpen {
-    @media (max-width: 613px) {
-      margin-left: 0px;
-      margin-right: 0px;
-    }
+  &.hero {
+    --lens: 21px;
+    --space: 12px;
+    --edge: 17px;
+    --submit: 44px;
+    --type: 15px;
   }
-}
-
-.btn-block {
-  width: 62px;
 }
 
 .search-box-container {
   position: relative;
-  width: 100%;
-  @media (min-width: 768px) {
-    min-width: 300px;
-  }
-  @media (min-width: 992px) {
-    min-width: 142px;
-  }
-  @media (min-width: 1200px) {
-    min-width: 300px;
-  }
-  .btn {
-    width: 100px;
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+  height: 40px;
+  padding-inline: var(--edge) 4px;
+  border: 1px solid #33476c;
+  border-radius: 9px;
+  background: #10192c;
+  color: #aabddd;
+  box-shadow: inset 0 1px #bed3ff08;
+  container-type: inline-size;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+
+  .hero & {
+    height: 58px;
+    padding-inline-end: 6px;
+    border-color: #667fc4;
+    border-radius: 10px;
+    background: linear-gradient(110deg, #111e38ef, #101932db 63%, #191e40e0);
+    backdrop-filter: blur(16px) saturate(135%);
+    box-shadow:
+      inset 0 1px #d2e1ff15,
+      0 0 0 3px #6987ff0a,
+      0 0 26px #6078ff24,
+      0 8px 22px #03092342;
   }
 }
 
-.spinner-border {
-  vertical-align: text-top;
-  margin-top: 1px;
-  margin-right: 2px;
+form .search-box-container {
+  &:hover {
+    border-color: #879eff;
+  }
+  &:focus-within {
+    border-color: #9ab4ff;
+    box-shadow: 0 0 0 3px #5984ff24, 0 0 26px #557cff30;
+    .magnifier {
+      color: #c2d7ff;
+    }
+  }
 }
 
-input:focus {
+.magnifier {
+  width: var(--lens);
+  height: var(--lens);
+  flex: none;
+}
+
+input.form-control {
+  scroll-margin-top: 82px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  color: #edf3ff;
+  caret-color: #9cbbff;
+  background: transparent;
+  font-size: var(--type);
+  letter-spacing: -0.01em;
   box-shadow: none;
-  border-color: #1b1f2c;
+  appearance: none;
+  &:focus {
+    outline: 0;
+  }
+  &::placeholder {
+    color: #aabddd;
+    opacity: 1;
+    text-overflow: ellipsis;
+  }
+  &::selection {
+    background: #355bc3;
+    color: #fff;
+  }
+}
+
+.compact-hint {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  inset-inline-start: calc(var(--edge) + var(--lens) + var(--space));
+  inset-inline-end: calc(var(--submit) + var(--space) + 6px);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: clamp(12px, 4.4cqw, 14px);
+  letter-spacing: -0.01em;
+  color: #aabddd;
+}
+
+@container (max-width: 510px) {
+  input.form-control::placeholder {
+    color: transparent;
+  }
+  input:placeholder-shown + .compact-hint {
+    display: block;
+  }
+}
+
+button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+
+  &:focus-visible {
+    outline: 2px solid #a1beff;
+    outline-offset: 2px;
+  }
+}
+
+.submit {
+  position: relative;
+  width: var(--submit);
+  height: var(--submit);
+  border-radius: 6px;
+  color: white;
+  background: #5984ff;
+  box-shadow: inset 0 1px #fff4, inset 0 -2px #264cf35c, 0 0 14px #4e6dff2b;
+  &:hover {
+    background: #7096ff;
+    box-shadow: inset 0 1px #fff5, 0 0 18px #668cff54;
+  }
+  &:active {
+    background: #416aeb;
+    box-shadow: inset 0 2px #294ec94a;
+  }
+  svg {
+    width: var(--lens);
+    height: var(--lens);
+  }
+}
+
+// Reserve the shortcut key only where the long search hint also fits.
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) {
+  @container (min-width: 550px) {
+    input:placeholder-shown:not(:focus) {
+      padding-inline-end: 32px;
+
+      ~ .submit::before {
+        content: '/';
+        position: absolute;
+        inset-inline-end: calc(100% + var(--space));
+        pointer-events: none;
+        width: 22px;
+        height: 23px;
+        border: 1px solid #42547a;
+        border-radius: 5px;
+        box-shadow: 0 1px #02091680;
+        background: #1c2946;
+        color: #afc2e4;
+        font: 13px/21px ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+    }
+  }
+}
+
+.clear {
+  width: 28px;
+  height: 28px;
+  color: #aabddd;
+  background: transparent;
+  border-radius: 50%;
+  &:hover {
+    background: #26354f;
+    color: #edf3ff;
+  }
+}
+
+app-search-results {
+  position: absolute;
+  inset: calc(100% + 8px) 0 auto;
+  z-index: 1050;
+}
+
+.back {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .back, .clear {
+    width: 40px;
+    height: 40px;
+    margin-inline: -6px;
+    border-radius: 6px;
+  }
+  .back {
+    display: grid;
+    background: transparent;
+    color: #bdd4ff;
+    margin-inline: -11px;
+    &:active { background: #243555; }
+    + .magnifier { display: none; }
+    :host-context([dir=rtl]) & svg { transform: scaleX(-1); }
+  }
+  form.hero {
+    --edge: 12px;
+    --lens: 18px;
+    --space: 9px;
+  }
+  input.form-control {
+    font-size: 16px;
+  }
+}
+
+button.open-pins {
+  display: flex; align-items: center; justify-content: center; gap: 2px;
+  min-width: 39px; height: 32px; font: 13px ui-monospace, monospace;
+  color: #ffda94; border: 1px solid #796046; background: #312933;
+  border-radius: 6px; margin-inline-start: -6px;
+  &:hover { background: #523d34; }
+}
+.open-pins ~ .compact-hint { inset-inline-start: calc(var(--edge) + 33px + var(--space)); }
+
+.open-pins:has(.review-badges) { position: relative; padding-block-end: 4px; }
+.review-badges { position: absolute; inset: auto 4px 3px; display: flex; gap: 1px; }
+.review-badge { height: 3px; flex: 1; border-radius: 1px; background: #8c735d; }
+.review-badge.done { background: #67e7c8; }
+
+
+@media (prefers-reduced-motion: reduce) {
+  .search-box-container, button { transition: none; }
 }

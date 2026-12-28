@@ -1,371 +1,241 @@
-import { ChangeDetectionStrategy, Component, Inject, Input, LOCALE_ID, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, LOCALE_ID } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
-import { echarts, EChartsOption } from '@app/graphs/echarts';
-import { BehaviorSubject, Observable, Subscription, combineLatest, of } from 'rxjs';
-import { catchError, distinctUntilChanged, filter, map, share, switchMap, tap } from 'rxjs/operators';
-import { BlockExtended, PoolStat } from '@interfaces/node-api.interface';
+import { catchError, combineLatest, distinctUntilChanged, EMPTY, filter, finalize, fromEvent, map, of, shareReplay, startWith, Subject, switchMap, tap } from 'rxjs';
 import { ApiService } from '@app/services/api.service';
-import { StateService } from '@app/services/state.service';
-import { selectPowerOfTen } from '@app/bitcoin.utils';
-import { formatNumber } from '@angular/common';
+import { MiningService } from '@app/services/mining.service';
 import { SeoService } from '@app/services/seo.service';
-import { HttpErrorResponse } from '@angular/common/http';
-import { StratumJob } from '../../interfaces/websocket.interface';
-import { WebsocketService } from '../../services/websocket.service';
-import { MiningService } from '../../services/mining.service';
+import { StateService } from '@app/services/state.service';
+import { WebsocketService } from '@app/services/websocket.service';
+import { userTxCount } from '@app/shared/block-count';
+import { displayHashrate } from '@app/shared/hashrate-share';
+import { parentHeight } from '@app/shared/parent-height';
+import { parentCoinbase } from '@app/shared/parent-coinbase';
+import { BlockExtended } from '@interfaces/node-api.interface';
+import { poolChart } from './pool-chart';
+import { Activity, loadedBlocks, PoolAction, poolAmount, poolInfo, poolPage, poolReads, poolSlug } from './pool-data';
+import { PoolBlockRow, PoolOrder, poolCsv, poolDelta, poolReview } from './pool-review';
 
-interface AccelerationTotal {
-  cost: number,
-  count: number,
-}
+type PoolView = ReturnType<typeof loadedBlocks<PoolBlockRow>> & ReturnType<typeof poolReview> & { missing: boolean };
 
 @Component({
   selector: 'app-pool',
   templateUrl: './pool.component.html',
   styleUrls: ['./pool.component.scss'],
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PoolComponent implements OnInit {
-  @Input() right: number | string = 45;
-  @Input() left: number | string = 75;
+export class PoolComponent {
+  private readonly api = inject(ApiService);
+  private readonly seo = inject(SeoService);
+  private readonly locale = inject(LOCALE_ID);
+  private readonly socket = inject(WebsocketService);
+  private readonly mining = inject(MiningService);
+  private readonly state = inject(StateService);
+  readonly testnet = this.state.isAnyTestnet();
+  readonly auditAvailable = this.state.env.AUDIT;
+  readonly Math = Math;
+  readonly chartInitOptions = { renderer: 'svg' };
+  readonly integers = new Intl.NumberFormat(this.locale);
+  activity: Activity = 'all';
+  query = '';
+  private slug = '';
+  order: PoolOrder = 'height';
+  asc = false;
+  review = false;
+  baseline?: PoolBlockRow;
+  other?: PoolBlockRow;
+  readonly delta = poolDelta;
+  readonly signed = new Intl.NumberFormat(this.locale, { signDisplay: 'exceptZero' });
 
-  gfg = true;
-  stratumEnabled = this.stateService.env.STRATUM_ENABLED;
-
-  formatNumber = formatNumber;
-  Math = Math;
-  slugSubscription: Subscription;
-  poolStats$: Observable<PoolStat>;
-  blocks$: Observable<BlockExtended[]>;
-  oobFees$: Observable<AccelerationTotal[]>;
-  job$: Observable<StratumJob | null>;
-  expectedBlockTime$: Observable<number>;
-  isLoading = true;
-  error: HttpErrorResponse | null = null;
-
-  chartOptions: EChartsOption = {};
-  chartInitOptions = {
-    renderer: 'svg',
-  };
-
-  blocks: BlockExtended[] = [];
-  slug: string = undefined;
-
-  auditAvailable = false;
-
-  loadMoreSubject: BehaviorSubject<number> = new BehaviorSubject(this.blocks[this.blocks.length - 1]?.height);
-
-  constructor(
-    @Inject(LOCALE_ID) public locale: string,
-    private apiService: ApiService,
-    private route: ActivatedRoute,
-    public stateService: StateService,
-    private websocketService: WebsocketService,
-    private miningService: MiningService,
-    private seoService: SeoService,
-  ) {
-    this.auditAvailable = this.stateService.env.AUDIT;
+  format(n: bigint | null): string {
+    return n === null ? '—' : this.signed.format(n);
   }
 
-  ngOnInit(): void {
-    this.slugSubscription = this.route.params.pipe(map((params) => params.slug)).subscribe((slug) => {
-      this.isLoading = true;
-      this.blocks = [];
-      this.chartOptions = {};
+  sort(key: PoolOrder): void {
+    this.asc = this.order === key && !this.asc;
+    this.order = key;
+  }
+
+  direction(key: PoolOrder): string {
+    return this.order !== key ? 'none' : this.asc ? 'ascending' : 'descending';
+  }
+
+  toggle(rows: PoolBlockRow[]): void {
+    this.review = !this.review;
+    this.baseline = this.review ? rows[0] : undefined;
+    this.other = this.review ? rows[1] : undefined;
+  }
+
+  swap(): void {
+    if (this.other) { [this.baseline, this.other] = [this.other, this.baseline]; }
+  }
+
+  step(rows: PoolBlockRow[], move: number): void {
+    if (rows.length < 3) { return; }
+    let index = rows.indexOf(this.other);
+    do {
+      index = (index + move + rows.length) % rows.length;
+    } while (rows[index] === this.baseline);
+    this.other = rows[index];
+  }
+
+
+  resetFilter(): void {
+    this.activity = 'all';
+    this.query = '';
+    this.order = 'height';
+    this.asc = false;
+  }
+
+  exportRows(rows: PoolBlockRow[], csv = false): void {
+    if (!rows.length) { return; }
+    const file = document.createElement('a');
+    const network = this.state.network || 'mainnet';
+    const data = csv ? poolCsv(rows, network, this.slug) : JSON.stringify({
+      network, pool: this.slug, scope: 'filtered-loaded-blocks', activity: this.activity,
+      blocks: rows.map(row => ({
+        id: row.id, height: row.height, timestampMs: row.time, userTransactions: row.transactions,
+        feesSat: row.feeSat, bytes: row.bytes, btcCandidateHeight: row.candidate,
+      })),
+    }, null, 2);
+    file.href = URL.createObjectURL(new Blob([data], { type: csv ? 'text/csv;charset=utf-8' : 'application/json' }));
+    file.download = [network, this.slug, rows[0].height, rows[rows.length - 1].height].join('-') + (csv ? '.csv' : '.json');
+    file.click();
+    setTimeout(() => URL.revokeObjectURL(file.href), 1000);
+  }
+
+  private readonly unknown = $localize`:@@e5d8bb389c702588877f039d72178f219453a72d:Unknown`;
+  private readonly online$ = this.state.isBrowser ? fromEvent(window, 'online') : EMPTY;
+  private readonly slugs$ = inject(ActivatedRoute).paramMap.pipe(
+    map(params => params.get('slug') ?? ''),
+    distinctUntilChanged(),
+    tap(slug => {
       this.slug = slug;
-      this.initializeObservables();
-    });
-  }
+      this.resetFilter();
+      this.review = false;
+      this.baseline = this.other = undefined;
+      this.previousView = undefined;
+      this.seo.setTitle($localize`:@@pool.detail:Mining pool`);
+      this.seo.setDescription($localize`:@@pool.description:Explore pool hashrate, block share and fees earned on OP_CAT Layer.`);
+    }),
+    shareReplay({ bufferSize: 1, refCount: true }),
+  );
 
-  initializeObservables(): void {
-    this.poolStats$ = this.apiService.getPoolHashrate$(this.slug)
-      .pipe(
-        switchMap((data) => {
-          this.isLoading = false;
-          const hashrate = data.map(val => [val.timestamp * 1000, val.avgHashrate]);
-          const share = data.map(val => [val.timestamp * 1000, val.share * 100]);
-          this.prepareChartOptions(hashrate, share);
-          return this.apiService.getPoolStats$(this.slug);
-        }),
-        map((poolStats) => {
-          this.seoService.setTitle(poolStats.pool.name);
-          this.seoService.setDescription($localize`:@@meta.description.mining.pool:See mining pool stats for ${poolStats.pool.name}\: most recent mined blocks, hashrate over time, total block reward to date, known coinbase addresses, and more.`);
-          let regexes = '"';
-          for (const regex of poolStats.pool.regexes) {
-            regexes += regex + '", "';
-          }
-          poolStats.pool.regexes = regexes.slice(0, -3);
+  readonly summaryActions = new Subject<PoolAction>();
+  readonly chartActions = new Subject<PoolAction>();
+  readonly blockActions = new Subject<PoolAction>();
 
-          return Object.assign({
-            logo: `/resources/mining-pools/` + poolStats.pool.slug + '.svg'
-          }, poolStats);
-        }),
-        catchError(() => {
-          this.isLoading = false;
-          this.seoService.logSoft404();
-          return of(null);
-        }),
-      );
-
-    this.blocks$ = this.loadMoreSubject
-      .pipe(
-        distinctUntilChanged(),
-        switchMap((flag) => {
-          if (this.slug === undefined) {
-            return [];
-          }
-          return this.apiService.getPoolBlocks$(this.slug, this.blocks[this.blocks.length - 1]?.height);
-        }),
-        catchError((err) => {
-          this.error = err;
-          return of([]);
-        }),
-        tap((newBlocks) => {
-          this.blocks = this.blocks.concat(newBlocks);
-        }),
-        map(() => this.blocks),
-        share(),
-      );
-
-    this.oobFees$ = this.route.params.pipe(map((params) => params.slug)).pipe(
-      filter(() => this.stateService.env.PUBLIC_ACCELERATIONS === true && this.stateService.network === ''),
-      switchMap(slug => {
-        return combineLatest([
-          this.apiService.getAccelerationTotals$(this.slug, '1w'),
-          this.apiService.getAccelerationTotals$(this.slug, '1m'),
-          this.apiService.getAccelerationTotals$(this.slug),
-        ]);
-      }),
-      filter(oob => oob.length === 3 && oob[2].count > 0)
-    );
-
-    if (this.stratumEnabled) {
-      this.job$ = combineLatest([
-        this.poolStats$.pipe(
-          tap((poolStats) => {
-            this.websocketService.startTrackStratum(poolStats.pool.unique_id);
-          })
-        ),
-        this.stateService.stratumJobs$
-      ]).pipe(
-        map(([poolStats, jobs]) => {
-          return jobs[poolStats.pool.unique_id];
-        })
-      );
-
-      this.expectedBlockTime$ = combineLatest([
-        this.miningService.getMiningStats('1w'),
-        this.poolStats$,
-        this.stateService.difficultyAdjustment$
-      ]).pipe(
-        map(([miningStats, poolStat, da]) => {
-          return (da.timeAvg / ((poolStat.estimatedHashrate || 0) / (miningStats.lastEstimatedHashrate * 1_000_000_000_000_000_000))) + Date.now() + da.timeOffset;
-        })
-      );
-    }
-  }
-
-  prepareChartOptions(hashrate, share) {
-    let title: object;
-    if (hashrate.length <= 1) {
-      title = {
-        textStyle: {
-          color: 'grey',
-          fontSize: 15
-        },
-        text: $localize`Not enough data yet`,
-        left: 'center',
-        top: 'center'
+  readonly summary$ = poolReads(this.slugs$, this.summaryActions, this.online$, slug =>
+    this.api.getPoolStats$(poolSlug(slug)).pipe(map(stats => {
+      const info = poolInfo(stats, slug);
+      const name = info.unknown ? this.unknown : info.name;
+      this.seo.setTitle(name);
+      return {
+        ...info, stats, name,
+        logo: this.state.networkPrefix + '/resources/mining-pools/' + slug + '.svg',
+        total: info.total === null ? null : this.integers.format(info.total),
+        rate: Number.isFinite(stats.estimatedHashrate) ? displayHashrate(stats.estimatedHashrate / 1e18) : null,
       };
-    }
+    })),
+  );
 
-    this.chartOptions = {
-      title: title,
-      animation: false,
-      color: [
-        new echarts.graphic.LinearGradient(0, 0, 0, 0.65, [
-          { offset: 0, color: '#F4511E' },
-          { offset: 0.25, color: '#FB8C00' },
-          { offset: 0.5, color: '#FFB300' },
-          { offset: 0.75, color: '#FDD835' },
-          { offset: 1, color: '#7CB342' }
-        ]),
-        '#D81B60',
-      ],
-      grid: {
-        right: this.right,
-        left: this.left,
-        bottom: 60,
-      },
-      tooltip: {
-        show: !this.isMobile(),
-        trigger: 'axis',
-        axisPointer: {
-          type: 'line'
-        },
-        backgroundColor: 'rgba(17, 19, 31, 1)',
-        borderRadius: 4,
-        shadowColor: 'rgba(0, 0, 0, 0.5)',
-        textStyle: {
-          color: 'var(--tooltip-grey)',
-          align: 'left',
-        },
-        borderColor: '#000',
-        formatter: function (ticks: any[]) {
-          let hashrateString = '';
-          let dominanceString = '';
+  readonly history$ = poolReads(this.slugs$, this.chartActions, this.online$, slug =>
+    this.api.getPoolHashrate$(poolSlug(slug)).pipe(map(rows =>
+      poolChart(rows, this.locale, this.state.isBrowser && window.innerWidth <= 767))),
+  );
 
-          for (const tick of ticks) {
-            if (tick.seriesIndex === 0) {
-              let hashratePowerOfTen = selectPowerOfTen(tick.data[1], 10);
-              let hashrateData = tick.data[1] / hashratePowerOfTen.divider;
-              hashrateString = `${tick.marker} ${tick.seriesName}: ${formatNumber(hashrateData, this.locale, '1.0-0')} ${hashratePowerOfTen.unit}H/s<br>`;
-            } else if (tick.seriesIndex === 1) {
-              dominanceString = `${tick.marker} ${tick.seriesName}: ${formatNumber(tick.data[1], this.locale, '1.0-2')}%`;
-            }             
-          }
-          
-          return `
-            <b style="color: white; margin-left: 18px">${ticks[0].axisValueLabel}</b><br>
-            <span>${hashrateString}</span>
-            <span>${dominanceString}</span>
-          `;
-        }.bind(this)
-      },
-      xAxis: hashrate.length <= 1 ? undefined : {
-        type: 'time',
-        splitNumber: (this.isMobile()) ? 5 : 10,
-        axisLabel: {
-          hideOverlap: true,
-        }
-      },
-      legend: {
-        data: [
-          {
-            name: $localize`:@@79a9dc5b1caca3cbeb1733a19515edacc5fc7920:Hashrate`,
-            inactiveColor: 'rgb(110, 112, 121)',
-            textStyle: {
-              color: 'white',
-            },
-            icon: 'roundRect',
-            itemStyle: {
-              color: '#FFB300',
-            },
-          },
-          {
-            name: $localize`:mining.pool-dominance:Pool Dominance`,
-            inactiveColor: 'rgb(110, 112, 121)',
-            textStyle: {
-              color: 'white',
-            },
-            icon: 'roundRect',
-          },
-        ],
-      },
-      yAxis: hashrate.length <= 1 ? undefined : [
-        {
-          min: (value) => {
-            return value.min * 0.9;
-          },
-          type: 'value',
-          axisLabel: {
-            color: 'rgb(110, 112, 121)',
-            formatter: (val) => {
-              const selectedPowerOfTen: any = selectPowerOfTen(val);
-              const newVal = Math.round(val / selectedPowerOfTen.divider);
-              return `${newVal} ${selectedPowerOfTen.unit}H/s`
-            }
-          },
-          splitLine: {
-            show: false,
-          }
-        },
-        {
-          type: 'value',
-          axisLabel: {
-            color: 'rgb(110, 112, 121)',
-            formatter: (val) => {
-              return `${val}%`
-            }
-          },
-          splitLine: {
-            show: false,
-          }
-        }
-      ],
-      series: hashrate.length <= 1 ? undefined : [
-        {
-          zlevel: 1,
-          name: $localize`:@@79a9dc5b1caca3cbeb1733a19515edacc5fc7920:Hashrate`,
-          showSymbol: false,
-          symbol: 'none',
-          data: hashrate,
-          type: 'line',
-          lineStyle: {
-            width: 2,
-          },
-        },
-        {
-          zlevel: 0,
-          name: $localize`:mining.pool-dominance:Pool Dominance`,
-          showSymbol: false,
-          symbol: 'none',
-          data: share,
-          type: 'line',
-          yAxisIndex: 1,
-          lineStyle: {
-            width: 2,
-          },
-        }
-      ],
-      dataZoom: hashrate.length <= 1 ? undefined : [{
-        type: 'inside',
-        realtime: true,
-        zoomLock: true,
-        maxSpan: 100,
-        minSpan: 10,
-        moveOnMouseMove: false,
-      }, {
-        fillerColor: '#aaaaff15',
-        borderColor: '#ffffff88',
-        showDetail: false,
-        show: true,
-        type: 'slider',
-        brushSelect: false,
-        realtime: true,
-        bottom: 0,
-        left: 20,
-        right: 15,
-        selectedDataBackground: {
-          lineStyle: {
-            color: '#fff',
-            opacity: 0.45,
-          },
-          areaStyle: {
-            opacity: 0,
-          },
-        },
-      }],
+  private blockRow(block: BlockExtended): PoolBlockRow {
+    const fees = poolAmount(block.extras?.totalFees);
+    const validTime = Number.isSafeInteger(block.timestamp) && block.timestamp > 0 && block.timestamp <= 0xffffffff;
+    const health = block.extras?.matchRate;
+    return {
+      id: block.id, height: block.height,
+      time: validTime ? block.timestamp * 1000 : null,
+      candidate: this.testnet ? null : parentHeight(parentCoinbase(block)),
+      transactions: userTxCount(block),
+      feeSat: fees?.toString() ?? null,
+      fees: fees === null ? null : this.integers.format(fees),
+      bytes: Number.isSafeInteger(block.size) && block.size > 0 ? block.size : null,
+      health: Number.isFinite(health) && health >= 0 && health <= 100 ? health : null,
     };
   }
 
-  isMobile() {
-    return (window.innerWidth <= 767.98);
+  private previousView?: {
+    rows: PoolBlockRow[]; query: string; activity: Activity; order: PoolOrder; asc: boolean; view: PoolView;
+  };
+
+  filtered(rows: PoolBlockRow[], activity: Activity, query: string): PoolView {
+    // Pages are appended immutably. Reuse the precise totals until the page
+    // or filter changes, including during pagination and retry.
+    const previous = this.previousView;
+    if (previous?.rows === rows && previous.activity === activity && previous.query === query &&
+        previous.order === this.order && previous.asc === this.asc) {
+      return previous.view;
+    }
+    const matches = loadedBlocks(rows, activity, query);
+    const view: PoolView = {
+      ...matches, ...poolReview(matches.rows, this.order, this.asc),
+      missing: rows.some(row => row.transactions === null || row.feeSat === null),
+    };
+    // A new page is appended immutably. Preserve a compared pair by row
+    // identity, never by rank. A filtered-out block must not affect a delta.
+    if (this.review) {
+      if (!view.sorted.includes(this.baseline)) { this.baseline = view.sorted[0]; }
+      if (!view.sorted.includes(this.other) || this.other === this.baseline) {
+        this.other = view.sorted.find(row => row !== this.baseline);
+      }
+    }
+    this.previousView = { rows, activity, query, order: this.order, asc: this.asc, view };
+    return view;
   }
 
-  loadMore() {
-    this.loadMoreSubject.next(this.blocks[this.blocks.length - 1]?.height);
-  }
+  readonly blocks$ = poolReads<{ rows: PoolBlockRow[]; more: boolean }>(
+    this.slugs$, this.blockActions, this.online$, (slug, previous) => {
+      const rows = previous?.rows ?? [];
+      const cursor = rows[rows.length - 1]?.height;
+      return this.api.getPoolBlocks$(poolSlug(slug), cursor).pipe(map(data => {
+        const page = poolPage(data, cursor, rows);
+        return {
+          rows: rows.concat(page.map(block => this.blockRow(block))),
+          more: page.length > 0 && page[page.length - 1].height > 0,
+        };
+      }));
+    }, previous => previous.more,
+  );
 
-  trackByBlock(index: number, block: BlockExtended) {
-    return block.height;
-  }
+  // Optional services are not enabled on OP_CAT. Keep these consumers isolated
+  // so their failures cannot prevent a successful pool read from rendering.
+  readonly oobFees$ = this.state.env.PUBLIC_ACCELERATIONS && !this.state.network
+    ? this.slugs$.pipe(switchMap(slug => combineLatest([
+        this.api.getAccelerationTotals$(slug, '1w'),
+        this.api.getAccelerationTotals$(slug, '1m'),
+        this.api.getAccelerationTotals$(slug),
+      ]).pipe(filter(totals => totals[2]?.count > 0), catchError(() => of(null)), startWith(null))))
+    : EMPTY;
 
-  reverseHash(hash: string) {
+  readonly job$ = this.state.env.STRATUM_ENABLED ? this.summary$.pipe(
+    switchMap(section => {
+      const id = section.data?.stats.pool.unique_id;
+      if (id === undefined || id === null) { return of(null); }
+      this.socket.startTrackStratum(id);
+      return this.state.stratumJobs$.pipe(
+        map(jobs => jobs[id] ?? null),
+        finalize(() => this.socket.stopTrackStratum()),
+      );
+    }),
+  ) : EMPTY;
+
+  readonly expectedBlockTime$ = this.state.env.STRATUM_ENABLED ? combineLatest([
+    this.mining.getMiningStats('1w'), this.summary$, this.state.difficultyAdjustment$,
+  ]).pipe(
+    map(([network, section, da]) => {
+      const rate = section.data?.stats.estimatedHashrate;
+      const share = rate / (network.lastEstimatedHashrate * network.miningUnits.hashrateDivider);
+      return Number.isFinite(share) && share > 0 ? da.timeAvg / share + Date.now() + da.timeOffset : null;
+    }),
+    catchError(() => of(null)),
+  ) : EMPTY;
+
+  reverseHash(hash: string): string {
     return hash.match(/../g).reverse().join('');
-  }
-
-  ngOnDestroy(): void {
-    this.slugSubscription.unsubscribe();
   }
 }

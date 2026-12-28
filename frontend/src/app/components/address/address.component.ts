@@ -1,7 +1,21 @@
-import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
-import { ActivatedRoute, ParamMap } from '@angular/router';
+import { isAssetOwner, isHash, matchTransactionBatch, ownerHistoryLimit, ownerHistoryPage } from '@app/shared/asset-index';
+import { hasSpendReference } from '@app/shared/spend-reference';
+import { Outpoint } from './reconciliation';
+import { BalanceSources } from './sources';
+import { canPreviewHistory, HistoryLink, previewHistory } from './history-preview';
+import { AssetHolding, catalogHoldings } from '../native-assets/catalog-page';
+import { HoldingsView, holdingsPosition, readHoldingsView } from './holdings-navigation';
+import { AddressLabels } from './address-labels';
+import { CatService } from '@app/services/cat.service';
+import { saveCsv } from '../block/save-csv';
+import { collectibleCount, HoldingOrder, HoldingScope, reviewHoldings, similarHoldings } from './holding-review';
+import { filterHoldings } from './address-filters';
+import { AddressLedger } from './address-ledger';
+import { formatTokenAmount } from '@app/shared/token-amount';
+import { Component, ElementRef, OnInit, OnDestroy, HostListener } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { ElectrsApiService } from '@app/services/electrs-api.service';
-import { switchMap, filter, catchError, map, tap } from 'rxjs/operators';
+import { switchMap, filter, catchError, map, tap, startWith } from 'rxjs/operators';
 import {
   Address,
   ChainStats,
@@ -13,13 +27,26 @@ import { WebsocketService } from '@app/services/websocket.service';
 import { StateService } from '@app/services/state.service';
 import { AudioService } from '@app/services/audio.service';
 import { ApiService } from '@app/services/api.service';
-import { of, merge, Subscription, Observable, forkJoin } from 'rxjs';
+import { of, merge, Subscription, Observable, Subject, timeout, timer, EMPTY } from 'rxjs';
 import { SeoService } from '@app/services/seo.service';
-import { seoDescriptionNetwork } from '@app/shared/common.utils';
+import { CollectionBalancesData, TokenBalancesData, TrackerService } from '@app/services/tracker.service';
 import { AddressInformation } from '@interfaces/node-api.interface';
 import { AddressTypeInfo } from '@app/shared/address-utils';
 import { convertTransactions } from '@app/shared/transaction.utils';
-import { Cat20ApiService, Cat20Balance } from '@app/services/cat20-api.service';
+import { Cat20ApiService } from '@app/services/cat20-api.service';
+
+type BalanceTab = 'btc' | 'cat20' | 'cat721';
+interface Balances {
+  height: number | null;
+  items: (AssetHolding & { balance: string; previous?: string })[];
+  stale?: 'failed' | 'older';
+  error?: boolean;
+}
+interface ContractAsset {
+  kind: string;
+  id: string;
+  name: string;
+}
 
 class AddressStats implements ChainStats {
   address: string;
@@ -40,7 +67,7 @@ class AddressStats implements ChainStats {
     for (const vin of tx.vin) {
       if (
         vin.prevout?.scriptpubkey_address === this.address ||
-        this.scriptpubkey === vin.prevout?.scriptpubkey
+        (this.scriptpubkey && this.scriptpubkey === vin.prevout?.scriptpubkey)
       ) {
         this.spendTxo(vin.prevout.value);
       }
@@ -48,7 +75,7 @@ class AddressStats implements ChainStats {
     for (const vout of tx.vout) {
       if (
         vout.scriptpubkey_address === this.address ||
-        this.scriptpubkey === vout.scriptpubkey
+        (this.scriptpubkey && this.scriptpubkey === vout.scriptpubkey)
       ) {
         this.fundTxo(vout.value);
       }
@@ -60,7 +87,7 @@ class AddressStats implements ChainStats {
     for (const vin of tx.vin) {
       if (
         vin.prevout?.scriptpubkey_address === this.address ||
-        this.scriptpubkey === vin.prevout?.scriptpubkey
+        (this.scriptpubkey && this.scriptpubkey === vin.prevout?.scriptpubkey)
       ) {
         this.unspendTxo(vin.prevout.value);
       }
@@ -68,7 +95,7 @@ class AddressStats implements ChainStats {
     for (const vout of tx.vout) {
       if (
         vout.scriptpubkey_address === this.address ||
-        this.scriptpubkey === vout.scriptpubkey
+        (this.scriptpubkey && this.scriptpubkey === vout.scriptpubkey)
       ) {
         this.unfundTxo(vout.value);
       }
@@ -112,23 +139,122 @@ class AddressStats implements ChainStats {
 @Component({
   selector: 'app-address',
   templateUrl: './address.component.html',
-  styleUrls: ['./address.component.scss'],
+  styleUrls: ['./address.component.scss', './address-ledger.scss', './sources.scss', './holding-review.scss'],
 })
 export class AddressComponent implements OnInit, OnDestroy {
   network = '';
-  Math = Math; // Make Math available in template
 
-  isMobile: boolean;
-  showQR: boolean = false;
 
   address: Address;
   addressString: string;
   isLoadingAddress = true;
-  transactions: Transaction[];
+  ledger = new AddressLedger();
+  openAudit = false;
+  private scrollToAudit = false;
+  checking?: Outpoint;
+  private checkSubscription?: Subscription;
+
+  checkSpend(point: Outpoint): void {
+    if (this.checking || !this.ledger.audit?.current.includes(point)) { return; }
+    this.checking = point;
+    point.remote = undefined;
+    point.checkedAt = undefined;
+    point.lookup = undefined;
+    this.checkSubscription = this.electrsApiService.getOutspends$(point.origin.txid).pipe(
+      timeout(12000), catchError(() => of(null)),
+    ).subscribe(result => {
+      this.checking = undefined;
+      const spend = Array.isArray(result) ? result[point.origin.index] : null;
+      point.lookup = spend?.spent === false && !hasSpendReference(spend) ? 'unspent' : spend?.spent === true ? 'spent' : 'unknown';
+      if (point.lookup === 'spent') {
+        const confirmed = spend.status?.confirmed;
+        const height = spend.status?.block_height;
+        const confirmedSpend = confirmed === true && !point.origin.pending && Number.isSafeInteger(height)
+          && height >= (point.origin.height ?? 0);
+        if (typeof spend.txid === 'string' && /^[a-f0-9]{64}$/i.test(spend.txid)
+          && spend.txid.toLowerCase() !== point.origin.txid.toLowerCase() && Number.isSafeInteger(spend.vin) && spend.vin >= 0 && spend.vin < 0xffffffff
+          && (confirmedSpend || confirmed === false)) {
+          point.remote = { txid: spend.txid, index: spend.vin, height: confirmedSpend ? height : undefined, pending: !confirmed };
+        } else {
+          point.lookup = 'unknown';
+        }
+      }
+      if (point.lookup !== 'unknown') { point.checkedAt = Date.now(); }
+    });
+  }
+
+  private loadedTxs: Transaction[];
+  get transactions(): Transaction[] { return this.loadedTxs; }
+  set transactions(value: Transaction[]) {
+    this.loadedTxs = value;
+    this.sources?.check(value, this.address?.address);
+    if (this.activeTransactionTab === 'ledger') {this.updateLedger();}
+  }
+
+  private updateLedger(): void {
+    if (this.address && this.transactions) {
+      this.ledger.load(this.transactions, this.address.address, this.address.is_pubkey);
+      if (this.scrollToAudit && this.transactions.length) {
+        this.scrollToAudit = false;
+        const ledger = this.ledger;
+        requestAnimationFrame(() => {
+          if (ledger === this.ledger) {
+            document.querySelector('.address-page .reconcile, .address-page .audit-issue, .address-page .empty-ledger')?.scrollIntoView({block: 'start'});
+          }
+        });
+      }
+    }
+  }
+  sources?: BalanceSources;
+
+  private syncSources(): void {
+    if (!this.address || this.activeBalanceTab !== 'btc' || this.isContract || this.address.is_pubkey
+      || this.network === 'liquid' || this.network === 'liquidtestnet') {
+      this.closeSources();
+      return;
+    }
+    const target = this.route.snapshot.queryParamMap.get('sources');
+    if (target !== 'all' && !/^[a-f0-9]{64}:(0|[1-9][0-9]{0,9})$/i.test(target || '')) {
+      this.closeSources();
+    } else if (!this.sources) {
+      this.readSources();
+    } else {
+      this.focusSource(this.sources, target);
+    }
+  }
+
+  private focusSource(view: BalanceSources, target: string): void {
+    view.pin(target);
+    if (target && target !== 'all' && view.rows) {
+      requestAnimationFrame(() => {
+        if (this.sources === view) {
+          document.querySelector('.sources .source-chosen, .sources .source-missing')?.scrollIntoView({ block: 'center' });
+        }
+      });
+    }
+  }
+
+  closeSources(): void {
+    this.sources?.request?.unsubscribe();
+    this.sources = undefined;
+  }
+
+  readSources(): void {
+    this.closeSources();
+    const view = this.sources = new BalanceSources(this.chainStats.balance, this.mempoolStats.balance);
+    view.request = this.electrsApiService.getAddressUtxos$(this.address.address).pipe(
+      timeout(12000), catchError(() => of(null)),
+    ).subscribe(rows => {
+      view.receive(rows);
+      view.check(this.transactions, this.address.address);
+      this.focusSource(view, this.route.snapshot.queryParamMap.get('sources'));
+    });
+  }
+
   utxos: Utxo[];
   isLoadingTransactions = true;
   retryLoadMore = false;
-  error: any;
+  error: unknown;
   mainSubscription: Subscription;
   mempoolTxSubscription: Subscription;
   mempoolRemovedTxSubscription: Subscription;
@@ -142,56 +268,245 @@ export class AddressComponent implements OnInit, OnDestroy {
   chainStats: AddressStats;
   mempoolStats: AddressStats;
 
-  exampleChannel?: any;
+  exampleChannel?: unknown;
 
   now = Date.now() / 1000;
   balancePeriod: 'all' | '1m' = 'all';
 
-  // Tab state for BTC and CAT20 balances
-  activeBalanceTab: 'btc' | 'cat20' = 'btc';
+  readonly balanceTabs: BalanceTab[] = ['btc', 'cat20', 'cat721'];
+  readonly balancePageSize = 10;
+  readonly retry$ = new Subject<void>();
+  activeBalanceTab: BalanceTab = 'btc';
+  indexedOwner = false;
+  balancePage = 1;
+  balancePageCount = 0;
+  balancePages: number[] = [];
+  private balanceFailed = false;
+  baseUnits = false;
+  assetQuery = '';
+  visibleAssets: Balances['items'] = [];
 
-  // CAT20 balances data
-  cat20Balances: Cat20Balance[] = [];
-  isLoadingCat20Balances = false;
+  assetOrder: HoldingOrder = 'index';
+  assetScope: HoldingScope = 'all';
+  similarAssets = new Set<string>();
+  zeroCount = 0;
+  collectibleTotal = '';
+  expandedAsset = '';
+  refreshing = false;
+  private readonly reloadBalances = new Subject<void>();
 
-  // CAT20 balances pagination
-  cat20BalancesPage = 1;
-  cat20BalancesPageSize = 10;
-  cat20BalancesTotalPages = 1;
+  refreshBalances(): void {
+    if (this.refreshing || this.activeBalanceTab === 'btc') { return; }
+    this.refreshing = true;
+    this.balanceFailed = false;
+    this.reloadBalances.next();
+  }
+
+  resetAssets(items: Balances['items']): void {
+    this.assetScope = 'all';
+    this.assetOrder = 'index';
+    this.filterBalances('', items);
+  }
+
+  chooseScope(scope: HoldingScope, items: Balances['items']): void {
+    this.assetScope = this.assetScope === scope ? 'all' : scope;
+    this.filterBalances(this.assetQuery, items);
+  }
+
+  sortAssets(order: HoldingOrder, items: Balances['items']): void {
+    this.assetOrder = this.assetOrder === order ? 'index' : order;
+    this.filterBalances(this.assetQuery, items);
+  }
+
+  filterBalances(query: string, items: Balances['items']): void {
+    this.expandedAsset = '';
+    this.assetQuery = query;
+    this.visibleAssets = reviewHoldings(filterHoldings(items, query), this.assetScope, this.assetOrder, this.similarAssets);
+    this.collectibleTotal = this.activeBalanceTab === 'cat721' ? collectibleCount(this.visibleAssets) : '';
+    this.balancePageCount = Math.ceil(this.visibleAssets.length / this.balancePageSize);
+    this.selectBalancePage(1);
+  }
+
+  openHolding(event: KeyboardEvent, items: Balances['items']): void {
+    if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) { return; }
+    if (event.key === 'Escape' && this.assetQuery) {
+      event.preventDefault();
+      this.filterBalances('', items);
+      return;
+    }
+    if (event.key === 'ArrowDown' && this.visibleAssets.length) {
+      event.preventDefault();
+      this.host.nativeElement.querySelector<HTMLAnchorElement>('.holdings tbody a.asset')?.focus();
+      return;
+    }
+    if (event.key !== 'Enter' || this.visibleAssets.length !== 1) { return; }
+    const link = this.host.nativeElement.querySelector<HTMLAnchorElement>('.holdings tbody a.asset');
+    if (!link || link.title !== this.visibleAssets[0].id) { return; }
+    event.preventDefault();
+    link.click();
+  }
+
+  exportHoldings(data: Balances): void {
+    const height = data.height;
+    if (!this.visibleAssets.length || this.activeBalanceTab === 'btc') { return; }
+    const network = this.network || 'mainnet';
+    saveCsv([network, this.addressString.slice(0, 12), this.activeBalanceTab, height].join('-') + '.csv', [
+      ['network', 'address', 'protocol', 'indexed_height', 'asset_id', 'contract_hash', 'name', 'symbol', 'confirmed_base_units', 'decimals',
+        'confirmed_display_units', 'shared_name_or_symbol', 'snapshot_status'],
+      ...this.visibleAssets.map(row => [network, this.addressString, this.activeBalanceTab, height, row.id,
+        row.hash, row.name, row.symbol, row.raw, row.decimals,
+        row.balance.replace(/,/g, ''), this.similarAssets.has(row.id) ? 'yes' : 'no', data.stale || 'loaded']),
+    ]);
+  }
+
+  inspectMatch(event: KeyboardEvent): void {
+    if (event.key !== 'Enter' || event.isComposing || this.ledger.filtered.length !== 1 || !this.ledger.query.trim()) { return; }
+    event.preventDefault();
+    this.inspectEntry(this.ledger.filtered[0].txid);
+  }
+
+  inspectEntry(txid: string): void {
+    const ledger = this.ledger;
+    ledger.expanded = txid;
+    requestAnimationFrame(() => {
+      if (ledger !== this.ledger || ledger.expanded !== txid) { return; }
+      const button = this.host.nativeElement.querySelector<HTMLButtonElement>('.ledger .explain[aria-expanded=true]');
+      button?.focus({ preventScroll: true });
+      button?.scrollIntoView({ block: 'center' });
+    });
+  }
+
+  private readonly rememberHolding = (event: MouseEvent): void => {
+    if (this.activeBalanceTab === 'btc' || event.defaultPrevented || event.button !== 0 ||
+        event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !(event.target instanceof Element)) { return; }
+    const link = event.target.closest<HTMLAnchorElement>('.holdings .assets tbody a');
+    const selected = link?.closest<HTMLElement>('tr')?.dataset.holding;
+    if (!selected || (link.target && link.target !== '_self')) { return; }
+
+    const view: HoldingsView = {
+      network: this.network, owner: this.addressString, tab: this.activeBalanceTab,
+      query: this.assetQuery, page: this.balancePage, baseUnits: this.baseUnits,
+      order: this.assetOrder, scope: this.assetScope,
+      selected, contract: !!link.closest('.script, .compact-contract'),
+    };
+    try {
+      history.replaceState({ ...history.state, opcatHoldings: view }, '');
+    } catch {
+      // Embedded browsers may restrict history writes. Leave navigation intact.
+    }
+  };
+
+  private displayHoldings(items: Balances['items']): void {
+    let saved: unknown;
+    try { saved = history.state?.opcatHoldings; } catch { /* History is optional in embedded browsers. */ }
+    const view = readHoldingsView(saved, this.network, this.addressString, this.activeBalanceTab);
+    this.assetOrder = view?.order ?? 'index';
+    this.assetScope = view?.scope ?? 'all';
+    this.filterBalances(view?.query ?? '', items);
+    if (!view) { return; }
+    this.baseUnits = view.baseUnits;
+    const filtered = this.visibleAssets;
+    const { page, row, contract } = holdingsPosition(filtered, view, this.balancePageSize);
+    this.selectBalancePage(page);
+
+    // Angular also restores the document scroll position after navigation.
+    // Use the latest rows, after layout, unless the user has moved on.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const host = this.host.nativeElement;
+      if (!host.isConnected || filtered !== this.visibleAssets || this.balancePage !== page) { return; }
+      // WebKit can leave focus on the surrounding main after tapping Retry.
+      // A real control focused during the request takes priority.
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== host.closest('main')) { return; }
+      const tr = row < 0 ? null : host.querySelectorAll<HTMLElement>('.holdings .assets tbody tr').item(row);
+      const script = contract && Array.from(tr?.querySelectorAll<HTMLAnchorElement>('.script a, .compact-contract') || [])
+        .find(a => a.getClientRects().length);
+      const target = script && script.getClientRects().length ? script :
+        tr?.querySelector<HTMLAnchorElement>('a.asset') ?? host.querySelector<HTMLInputElement>('.asset-filter');
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    }));
+  }
+
+  private selectBalancePage(page: number): void {
+    this.expandedAsset = '';
+    this.balancePage = page;
+    const first = Math.max(1, Math.min(page - 1, this.balancePageCount - 2));
+    this.balancePages = Array.from({ length: Math.min(3, this.balancePageCount) }, (_, i) => first + i);
+  }
+
+  goToBalancePage(page: number, pager: HTMLElement): void {
+    if (page === this.balancePage || page < 1 || page > this.balancePageCount) { return; }
+    this.selectBalancePage(page);
+    const items = this.visibleAssets;
+    requestAnimationFrame(() => {
+      if (this.visibleAssets !== items || this.balancePage !== page || !pager.isConnected) { return; }
+      const table = pager.closest('.holdings')?.querySelector<HTMLElement>('.assets');
+      if (!table) { return; }
+      table.querySelector<HTMLAnchorElement>('tbody a.asset')?.focus({ preventScroll: true });
+      table.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+  }
+
+  balances$: Observable<Balances>;
+  isContract = false;
+  contractAsset$: Observable<ContractAsset>;
+  cat20TransactionsFailed = false;
+  private networkSubscription: Subscription;
+  private balanceRoute: Subscription;
+  private cat20Subscription: Subscription;
+  private moreSubscription: Subscription;
+  private utxoSubscription: Subscription;
+  private timesSubscription: Subscription;
+  private validationSubscription: Subscription;
+  private retryFirstPage = false;
+  utxoError = false;
+  cat20IndexBlocked = false;
 
   // Transaction tabs
-  activeTransactionTab: 'all' | 'cat20' = 'all';
+  activeTransactionTab: 'all' | 'cat20' | 'ledger' = 'all';
+
+  readonly historyLabels: AddressLabels;
+  readonly tokenLabels: AddressLabels;
+
+  get activeLabels(): AddressLabels {
+    return this.activeTransactionTab === 'cat20' ? this.tokenLabels : this.historyLabels;
+  }
 
   // CAT20 transactions data
   cat20Transactions: Transaction[] = [];
   isLoadingCat20Transactions = false;
   cat20TransactionsTotal = 0;
   cat20TransactionsOffset = 0;
-  cat20TransactionsLimit = 25;
   fullyCat20Loaded = false;
 
-  private tempTransactions: Transaction[];
-  private timeTxIndexes: number[];
   private lastTransactionTxId: string;
 
   constructor(
     private route: ActivatedRoute,
+    private host: ElementRef<HTMLElement>,
     private electrsApiService: ElectrsApiService,
     private websocketService: WebsocketService,
     public stateService: StateService,
     private audioService: AudioService,
     private apiService: ApiService,
     private seoService: SeoService,
-    private cat20ApiService: Cat20ApiService
-  ) {}
+    private tracker: TrackerService,
+    private cat20ApiService: Cat20ApiService,
+    cat: CatService,
+  ) {
+    this.historyLabels = new AddressLabels(cat);
+    this.tokenLabels = new AddressLabels(cat);
+  }
 
   ngOnInit(): void {
-    this.stateService.networkChanged$.subscribe(
+    this.networkSubscription = this.stateService.networkChanged$.subscribe(
       (network) => (this.network = network)
     );
     this.websocketService.want(['blocks']);
-
-    this.onResize();
+    // RouterLink writes state on the destination. Capture the source before
+    // navigation, including keyboard activation of links in the holdings table.
+    this.host.nativeElement.addEventListener('click', this.rememberHolding, true);
 
     this.addressLoadingStatus$ = this.route.paramMap.pipe(
       switchMap(() => this.stateService.loadingIndicators$),
@@ -202,12 +517,45 @@ export class AddressComponent implements OnInit, OnDestroy {
       )
     );
 
+    this.balanceRoute = this.route.queryParamMap.subscribe(() => {
+      if (this.addressString) {this.syncBalanceTab();}
+    });
     this.mainSubscription = this.route.paramMap
       .pipe(
-        switchMap((params: ParamMap) => {
+        switchMap(params => {
+          this.cat20Subscription?.unsubscribe();
+          this.historyLabels.clear();
+          this.tokenLabels.clear();
+          this.cancelHistory();
+          this.utxoError = false;
+          this.cat20IndexBlocked = false;
+          if (this.address) {
+            this.websocketService.stopTrackingAddress();
+          }
+          this.seoService.clearSoft404();
+          this.activeBalanceTab = 'btc';
+          this.activeTransactionTab = 'all';
+          this.checkSubscription?.unsubscribe();
+          this.checking = undefined;
+          this.ledger = new AddressLedger();
+          const audit = this.route.snapshot.queryParamMap.get('audit');
+          const byHeight = /^(0|[1-9][0-9]{0,9})$/.test(audit || '');
+          this.openAudit = audit === 'outputs' || byHeight;
+          if (byHeight) { this.ledger.query = '#' + audit; }
+          this.scrollToAudit = this.openAudit;
+          if (this.openAudit) { this.activeTransactionTab = 'ledger'; }
+          this.balances$ = null;
+          this.balanceFailed = false;
+          this.baseUnits = false;
+          this.resetAssets([]);
+          this.contractAsset$ = null;
+          this.retryLoadMore = this.retryFirstPage = false;
+          this.lastTransactionTxId = undefined;
+          this.cat20TransactionsFailed = false;
           this.error = undefined;
           this.isLoadingAddress = true;
           this.fullyLoaded = false;
+          this.closeSources();
           this.address = null;
           this.isLoadingTransactions = true;
           this.transactions = null;
@@ -217,17 +565,11 @@ export class AddressComponent implements OnInit, OnDestroy {
           this.hasTapTree = false;
 
           // Reset CAT20 data
-          this.cat20Balances = [];
           this.cat20Transactions = [];
           this.cat20TransactionsOffset = 0;
           this.cat20TransactionsTotal = 0;
           this.fullyCat20Loaded = false;
-          this.isLoadingCat20Balances = false;
           this.isLoadingCat20Transactions = false;
-
-          // Reset CAT20 pagination
-          this.cat20BalancesPage = 1;
-          this.cat20BalancesTotalPages = 1;
 
           document.body.scrollTo(0, 0);
           this.addressString = params.get('id') || '';
@@ -238,34 +580,36 @@ export class AddressComponent implements OnInit, OnDestroy {
           ) {
             this.addressString = this.addressString.toLowerCase();
           }
-          this.seoService.setTitle(
-            $localize`:@@address.component.browser-title:Address: ${this.addressString}:INTERPOLATION:`
-          );
-          this.seoService.setDescription(
-            $localize`:@@meta.description.bitcoin.address:See mempool transactions, confirmed transactions, balance, and more for ${
-              this.stateService.network === 'liquid' ||
-              this.stateService.network === 'liquidtestnet'
-                ? 'Liquid'
-                : 'Bitcoin'
-            }${seoDescriptionNetwork(this.stateService.network)} address ${
-              this.addressString
-            }:INTERPOLATION:.`
-          );
+          this.isContract = /^[0-9a-f]{64}$/i.test(this.addressString);
+          if (this.isContract) {
+            this.addressString = this.addressString.toLowerCase();
+            this.contractAsset$ = this.resolveContract(this.addressString);
+          }
+          // Only recognized owners can request indexed holdings before native
+          // stats resolve. A balance link does not depend on Electrum history.
+          this.indexedOwner = isAssetOwner(this.addressString, this.stateService.isAnyTestnet());
+          this.syncBalanceTab();
+          this.seoService.setTitle(this.isContract
+            ? $localize`Contract ${this.addressString}`
+            : $localize`Address ${this.addressString}`);
+          this.seoService.setDescription($localize`Explore OP_CAT Layer balances, assets and transactions for ${this.addressString}.`);
 
           this.addressTypeInfo = new AddressTypeInfo(
             this.stateService.network || 'mainnet',
             this.addressString
           );
-
-          console.log('addressTypeInfo:', this.addressTypeInfo);
-          console.log(
-            'tttt',
-            this.addressString.match(
-              /04[a-fA-F0-9]{128}|(02|03)[a-fA-F0-9]{64}/
-            )
-          );
           return merge(
             of(true),
+            // A statistics retry belongs to this route. Keep a successful
+            // asset table, its filter, units, page and keyboard position.
+            this.retry$.pipe(
+              filter(() => !!this.error),
+              tap(() => {
+                this.error = undefined;
+                this.isLoadingAddress = true;
+                this.seoService.clearSoft404();
+              }),
+            ),
             this.stateService.connectionState$.pipe(
               filter(
                 (state) =>
@@ -275,34 +619,39 @@ export class AddressComponent implements OnInit, OnDestroy {
               )
             )
           ).pipe(
-            switchMap(() =>
-              (this.addressString.match(
-                /^[0-9a-fA-F]{64}$/
-                // /04[a-fA-F0-9]{128}|(02|03)[a-fA-F0-9]{64}/
-              )
-                ? this.electrsApiService.getScriptHash(
-                    this.addressTypeInfo.address
-                  )
-                : this.electrsApiService.getAddress$(
-                    this.addressTypeInfo.address
-                  )
-              )
-                .pipe
-                // catchError((err) => {
-                //   this.isLoadingAddress = false;
-                //   this.error = err;
-                //   this.seoService.logSoft404();
-                //   console.log(err);
-                //   return of(null);
-                // })
-                ()
-            )
+            switchMap(() => {
+              // Electrum encodes the returned script hash in reverse byte order.
+              // Keep the route identifier for subsequent OP_CAT lookups.
+              const request: Observable<Address> = this.isContract
+                ? this.electrsApiService.getScriptHash(this.addressString).pipe(
+                    map(data => ({ ...data, address: this.addressString })))
+                : this.electrsApiService.getAddress$(this.addressString);
+              return request.pipe(
+                timeout(18000),
+                map(address => {
+                  if (address?.address !== this.addressString || ![address.chain_stats, address.mempool_stats].every(stats =>
+                    stats && [stats.tx_count, stats.funded_txo_count, stats.spent_txo_count,
+                      stats.funded_txo_sum, stats.spent_txo_sum].every(n => Number.isSafeInteger(n) && n >= 0))) {
+                    throw new Error('Invalid address summary');
+                  }
+                  return address;
+                }),
+                catchError(err => {
+                  this.isLoadingAddress = false;
+                  this.error = err;
+                  if (err.status === 404) {this.seoService.logSoft404();}
+                  return EMPTY;
+                }),
+              );
+            })
           );
         })
       )
       .pipe(
         filter((address) => !!address),
         tap((address: Address) => {
+          this.cancelHistory();
+          this.error = undefined;
           if (
             (this.stateService.network === 'liquid' ||
               this.stateService.network === 'liquidtestnet') &&
@@ -310,7 +659,7 @@ export class AddressComponent implements OnInit, OnDestroy {
               address.address
             )
           ) {
-            this.apiService
+            this.validationSubscription = this.apiService
               .validateAddress$(address.address)
               .subscribe((addressInfo) => {
                 this.addressInfo = addressInfo;
@@ -318,155 +667,42 @@ export class AddressComponent implements OnInit, OnDestroy {
                   addressInfo.unconfidential
                 );
               });
-          } else {
+          } else if (!this.isContract) {
             this.websocketService.startTrackAddress(address.address);
           }
         }),
-        switchMap((address) => {
-          this.address = address;
-          // @ts-ignore
-          this.address.address =
-            // @ts-ignore
-            this.address.address || this.address.scripthash;
-          this.updateChainStats();
-          this.isLoadingAddress = false;
-          this.isLoadingTransactions = true;
-          const utxoCount = this.chainStats.utxos + this.mempoolStats.utxos;
-          console.log('switchMap:', address);
-          return forkJoin([
-            this.addressTypeInfo && this.addressTypeInfo.type === 'contract'
-              ? this.electrsApiService.getScriptHashTransactions(
-                  this.addressTypeInfo.address
-                )
-              : this.electrsApiService.getAddressTransactions$(address.address),
-            (utxoCount > 2 && utxoCount <= 500
-              ? address.is_pubkey
-                ? this.electrsApiService.getScriptHashUtxos$(
-                    (address.address.length === 66 ? '21' : '41') +
-                      address.address +
-                      'ac'
-                  )
-                : this.electrsApiService.getAddressUtxos$(address.address)
-              : of(null)
-            ).pipe(
-              catchError(() => {
-                return of(null);
-              })
-            ),
-          ]);
-        }),
-        switchMap(([transactions, utxos]) => {
-          convertTransactions(transactions);
-          this.utxos = utxos;
-
-          this.tempTransactions = transactions;
-          if (transactions.length) {
-            this.lastTransactionTxId =
-              transactions[transactions.length - 1].txid;
-          }
-
-          const fetchTxs: string[] = [];
-          this.timeTxIndexes = [];
-          transactions.forEach((tx, index) => {
-            if (!tx.status.confirmed) {
-              fetchTxs.push(tx.txid);
-              this.timeTxIndexes.push(index);
-            }
-          });
-          if (!fetchTxs.length) {
-            return of([]);
-          }
-          return this.apiService.getTransactionTimes$(fetchTxs).pipe(
-            catchError((err) => {
-              this.isLoadingAddress = false;
-              this.isLoadingTransactions = false;
-              this.error = err;
-              this.seoService.logSoft404();
-              console.log(err);
-              return of([]);
-            })
-          );
-        })
       )
-      .subscribe(
-        (times: number[] | null) => {
-          if (!times) {
-            return;
-          }
-          times.forEach((time, index) => {
-            this.tempTransactions[this.timeTxIndexes[index]].firstSeen = time;
-          });
-          this.tempTransactions.sort((a, b) => {
-            if (b.status.confirmed) {
-              if (b.status.block_height === a.status.block_height) {
-                return b.status.block_time - a.status.block_time;
-              }
-              return b.status.block_height - a.status.block_height;
-            }
-            return b.firstSeen - a.firstSeen;
-          });
-
-          this.transactions = this.tempTransactions;
-          if (
-            this.transactions.length ===
-            this.mempoolStats.tx_count + this.chainStats.tx_count
-          ) {
-            this.fullyLoaded = true;
-          }
-          this.isLoadingTransactions = false;
-
-          // Load CAT20 balances
-          this.loadCat20Balances();
-
-          let addressVin: Vin[] = [];
-          let vinIds: string[] = [];
-          for (const tx of this.transactions) {
-            tx.vin.forEach((v, index) => {
-              if (v.prevout?.scriptpubkey_address === this.address.address) {
-                addressVin.push(v);
-                vinIds.push(`${tx.txid}:${index}`);
-              }
-            });
-          }
-          this.addressTypeInfo.processInputs(addressVin, vinIds);
-          this.hasTapTree =
-            this.addressTypeInfo.tapscript &&
-            this.addressTypeInfo.scripts.values().next().value.scriptPath
-              .length /
-              2 >
-              33;
-          // hack to trigger change detection
-          this.addressTypeInfo = this.addressTypeInfo.clone();
-
-          if (!this.showBalancePeriod()) {
-            this.setBalancePeriod('all');
-          } else {
-            this.setBalancePeriod('1m');
-          }
-        },
-        (error) => {
-          console.log(error);
-          this.error = error;
-          this.seoService.logSoft404();
-          this.isLoadingAddress = false;
-        }
-      );
+      .subscribe(address => {
+        this.address = address;
+        if (this.sources) { this.sources.stale = true; }
+        this.updateChainStats();
+        this.syncSources();
+        this.isLoadingAddress = false;
+        this.loadHistory(true);
+        this.loadUtxos();
+      });
 
     this.mempoolTxSubscription =
       this.stateService.mempoolTransactions$.subscribe((tx) => {
-        this.addTransaction(tx);
-        this.mempoolStats.addTx(tx);
+        if (this.transactions && this.addTransaction(tx)) {
+          if (this.sources) { this.sources.stale = true; }
+          this.mempoolStats.addTx(tx);
+        }
       });
 
     this.mempoolRemovedTxSubscription =
       this.stateService.mempoolRemovedTransactions$.subscribe((tx) => {
-        this.removeTransaction(tx);
-        this.mempoolStats.removeTx(tx);
+        if (this.transactions && this.removeTransaction(tx)) {
+          if (this.sources) { this.sources.stale = true; }
+          this.mempoolStats.removeTx(tx);
+        }
       });
 
     this.blockTxSubscription = this.stateService.blockTransactions$.subscribe(
       (transaction) => {
-        const tx = this.transactions.find((t) => t.txid === transaction.txid);
+        if (!this.transactions) {return;}
+        const tx = this.transactions.find((t) => t.txid.toLowerCase() === transaction.txid.toLowerCase());
+        if (tx?.status?.confirmed) { return; }
         if (tx) {
           tx.status = transaction.status;
           this.transactions = this.transactions.slice();
@@ -478,16 +714,19 @@ export class AddressComponent implements OnInit, OnDestroy {
             this.audioService.playSound('magic');
           }
         }
+        if (this.sources) { this.sources.stale = true; }
         this.chainStats.addTx(transaction);
       }
     );
   }
 
   addTransaction(transaction: Transaction, playSound: boolean = true): boolean {
-    if (this.transactions.some((t) => t.txid === transaction.txid)) {
+    if (this.transactions.some((t) => t.txid.toLowerCase() === transaction.txid.toLowerCase())) {
       return false;
     }
 
+    this.clearPreview();
+    this.historyLabels.add([transaction]);
     this.transactions.unshift(transaction);
     this.transactions = this.transactions.slice();
 
@@ -504,7 +743,7 @@ export class AddressComponent implements OnInit, OnDestroy {
     }
 
     // update utxos in-place
-    if (this.utxos != null) {
+    if (this.utxos) {
       let utxosChanged = false;
       for (const vin of transaction.vin) {
         const utxoIndex = this.utxos.findIndex(
@@ -535,7 +774,7 @@ export class AddressComponent implements OnInit, OnDestroy {
 
   removeTransaction(transaction: Transaction): boolean {
     const index = this.transactions.findIndex(
-      (tx) => tx.txid === transaction.txid
+      (tx) => tx.txid.toLowerCase() === transaction.txid.toLowerCase() && !tx.status?.confirmed
     );
     if (index === -1) {
       return false;
@@ -545,7 +784,7 @@ export class AddressComponent implements OnInit, OnDestroy {
     this.transactions = this.transactions.slice();
 
     // update utxos in-place
-    if (this.utxos != null) {
+    if (this.utxos) {
       let utxosChanged = false;
       for (const vin of transaction.vin) {
         if (vin.prevout?.scriptpubkey_address === this.address.address) {
@@ -579,7 +818,7 @@ export class AddressComponent implements OnInit, OnDestroy {
 
   confirmTransaction(transaction: Transaction): void {
     // update utxos in-place
-    if (this.utxos != null) {
+    if (this.utxos) {
       let utxosChanged = false;
       for (const vin of transaction.vin) {
         if (vin.prevout?.scriptpubkey_address === this.address.address) {
@@ -613,41 +852,197 @@ export class AddressComponent implements OnInit, OnDestroy {
     }
   }
 
-  loadMore(): void {
-    if (this.isLoadingTransactions || this.fullyLoaded) {
+  previewRows: HistoryLink[] = [];
+  private previewSubscription?: Subscription;
+
+  private clearPreview(): void {
+    this.previewSubscription?.unsubscribe();
+    this.previewSubscription = undefined;
+    this.previewRows = [];
+  }
+
+  private allowPreview(): boolean {
+    return this.address && !this.openAudit && !this.transactions?.length &&
+      canPreviewHistory(this.address, this.isContract, this.chainStats.tx_count, this.mempoolStats.tx_count);
+  }
+
+  private schedulePreview(): void {
+    if (this.previewSubscription || this.activeTransactionTab !== 'all' || !this.allowPreview()) { return; }
+    const count = this.chainStats.tx_count;
+    this.previewSubscription = timer(1600).pipe(
+      switchMap(() => {
+        if (!this.isLoadingTransactions || !this.allowPreview()) { return EMPTY; }
+        if (this.activeTransactionTab !== 'all') {
+          this.previewSubscription = undefined;
+          return EMPTY;
+        }
+        return this.electrsApiService.getAddressSummary$(this.address.address).pipe(timeout(8000));
+      }),
+      catchError(() => EMPTY),
+    ).subscribe(rows => {
+      if (this.allowPreview() && this.chainStats.tx_count === count) {
+        this.previewRows = previewHistory(rows, count);
+      }
+    });
+  }
+
+  private replacePreview(): void {
+    const focusedId = this.previewRows.length && document.activeElement?.closest('.history-preview a')?.getAttribute('title');
+    this.clearPreview();
+    if (!focusedId) { return; }
+    const owner = this.address;
+    requestAnimationFrame(() => {
+      if (this.address !== owner || this.activeTransactionTab !== 'all' || document.activeElement !== document.body) { return; }
+      const target = document.querySelector<HTMLAnchorElement>(
+        `.address-page app-transactions-list a.tx-link[href$="/tx/${focusedId}"]`
+      );
+      target?.focus({ preventScroll: true });
+    });
+  }
+
+  private cancelHistory(): void {
+    this.clearPreview();
+    this.moreSubscription?.unsubscribe();
+    this.utxoSubscription?.unsubscribe();
+    this.timesSubscription?.unsubscribe();
+    this.validationSubscription?.unsubscribe();
+  }
+
+  @HostListener('window:online')
+  restoreFailedReads(): void {
+    if (this.balanceFailed) { this.refreshBalances(); }
+    if (this.error) {
+      if ((this.error as {status?: number}).status !== 404) { this.retry$.next(); }
       return;
     }
+    if (!this.address) { return; }
+    this.historyLabels.retry();
+    this.tokenLabels.retry();
+    if (this.retryLoadMore) { this.loadMore(); }
+    if (this.utxoError) { this.loadUtxos(); }
+    if (this.cat20TransactionsFailed && this.activeTransactionTab === 'cat20') { this.loadCat20Transactions(); }
+  }
+
+  // The optional graph is independent of the ledger and the balance audit.
+  loadUtxos(): void {
+    this.utxoSubscription?.unsubscribe();
+    this.utxos = null;
+    this.utxoError = false;
+    const address = this.address;
+    const count = this.chainStats.utxos + this.mempoolStats.utxos;
+    if (this.isContract || address.electrum || this.stateService.backend$.value !== 'esplora' ||
+        count <= 2 || count > 500) { return; }
+    const request = address.is_pubkey
+      ? this.electrsApiService.getScriptHashUtxos$((address.address.length === 66 ? '21' : '41') + address.address + 'ac')
+      : this.electrsApiService.getAddressUtxos$(address.address);
+    this.utxoSubscription = request.pipe(timeout(12000), catchError(() => of(null))).subscribe(rows => {
+      if (!Array.isArray(rows) || rows.some(row => !isHash(row?.txid) || !Number.isSafeInteger(row.vout)
+        || row.vout < 0 || row.vout >= 0xffffffff || !Number.isSafeInteger(row.value) || row.value < 0 ||
+        typeof row.status?.confirmed !== 'boolean') ||
+        new Set(rows.map(row => row.txid.toLowerCase() + ':' + row.vout)).size !== rows.length) {
+        this.utxoError = true;
+        return;
+      }
+      this.utxos = rows;
+    });
+  }
+
+  private fetchTimes(txs: Transaction[]): void {
+    const pending = txs.filter(tx => !tx.status.confirmed);
+    if (!pending.length) { return; }
+    // A slow first-seen lookup must neither delay nor replace a newer list.
+    this.timesSubscription = this.apiService.getTransactionTimes$(pending.map(tx => tx.txid)).pipe(
+      timeout(12000), catchError(() => of(null)),
+    ).subscribe(times => {
+      if (!Array.isArray(times) || times.length !== pending.length) { return; }
+      pending.forEach((tx, i) => {
+        if (!tx.status.confirmed && Number.isSafeInteger(times[i]) && times[i] > 0) { tx.firstSeen = times[i]; }
+      });
+      const unconfirmed = this.transactions.filter(tx => !tx.status.confirmed);
+      unconfirmed.sort((a, b) => (b.firstSeen || 0) - (a.firstSeen || 0));
+      this.transactions = [...unconfirmed, ...this.transactions.filter(tx => tx.status.confirmed)];
+    });
+  }
+
+  loadMore(): void {
+    if (!this.address || this.isLoadingTransactions || (this.fullyLoaded && !this.retryLoadMore)) { return; }
+    this.loadHistory(this.retryFirstPage);
+  }
+
+  private loadHistory(first: boolean): void {
     this.isLoadingTransactions = true;
     this.retryLoadMore = false;
-    (this.addressTypeInfo && this.addressTypeInfo.type === 'contract'
-      ? this.electrsApiService.getScriptHashTransactions(
-          this.addressTypeInfo.address,
-          this.lastTransactionTxId
-        )
-      : this.electrsApiService.getAddressTransactions$(
-          this.address.address,
-          this.lastTransactionTxId
-        )
-    ).subscribe(
-      (transactions: Transaction[]) => {
-        convertTransactions(transactions);
-        if (transactions && transactions.length) {
-          this.lastTransactionTxId = transactions[transactions.length - 1].txid;
-          this.transactions = this.transactions.concat(transactions);
-        } else {
-          this.fullyLoaded = true;
+    if (first) { this.schedulePreview(); }
+    const cursor = first ? undefined : this.lastTransactionTxId;
+    const request = this.electrsApiService.getRawAddressHistory$(
+      this.isContract ? 'scripthash' : 'address', this.address.address, cursor,
+    );
+    this.moreSubscription = request.pipe(
+      timeout(first && this.allowPreview() ? 26000 : 18000),
+      map(txs => {
+        if (!Array.isArray(txs) || txs.some(tx => !isHash(tx?.txid) || !Array.isArray(tx.vin) ||
+          !Array.isArray(tx.vout) || typeof tx.status?.confirmed !== 'boolean')) {
+          throw new Error('Invalid address history');
         }
+        const seen = new Set(first ? [] : this.transactions.map(tx => tx.txid.toLowerCase()));
+        const rows = txs.filter(tx => {
+          const id = tx.txid.toLowerCase();
+          if (seen.has(id)) { return false; }
+          seen.add(id);
+          return true;
+        });
+        if (!rows.length && seen.size < this.mempoolStats.tx_count + this.chainStats.tx_count) {
+          throw new Error('Incomplete address history');
+        }
+        convertTransactions(rows);
+        return { rows, lastId: txs[txs.length - 1]?.txid };
+      }),
+    ).subscribe({
+      next: ({ rows, lastId }) => {
+        if (first) { this.replacePreview(); }
+        this.lastTransactionTxId = lastId;
+        this.retryFirstPage = false;
         this.isLoadingTransactions = false;
+        if (first) { this.historyLabels.clear(); }
+        this.historyLabels.add(rows);
+        if (first) {
+          rows.sort((a, b) => Number(a.status.confirmed) - Number(b.status.confirmed) ||
+            (b.status.block_height || 0) - (a.status.block_height || 0) ||
+            (b.status.block_time || 0) - (a.status.block_time || 0));
+          this.transactions = rows;
+          this.updateAddressInfo();
+          this.fetchTimes(rows);
+        } else {
+          this.transactions = this.transactions.concat(rows);
+        }
+        this.fullyLoaded = this.transactions.length >= this.mempoolStats.tx_count + this.chainStats.tx_count;
       },
-      (error) => {
+      error: error => {
         this.isLoadingTransactions = false;
         this.retryLoadMore = true;
-        // In the unlikely event of the txid wasn't found in the mempool anymore and we must reload the page.
-        if (error.status === 422) {
-          window.location.reload();
+        // An expired cursor needs a fresh first page, not a document reload.
+        this.retryFirstPage = first || error.status === 422;
+        if (!this.transactions) { this.transactions = []; }
+      },
+    });
+  }
+
+  private updateAddressInfo(): void {
+    const addressVin: Vin[] = [];
+    const vinIds: string[] = [];
+    for (const tx of this.transactions) {
+      tx.vin.forEach((v, index) => {
+        if (v.prevout?.scriptpubkey_address === this.address.address) {
+          addressVin.push(v);
+          vinIds.push(tx.txid + ':' + index);
         }
-      }
-    );
+      });
+    }
+    this.addressTypeInfo.processInputs(addressVin, vinIds);
+    this.hasTapTree = this.addressTypeInfo.tapscript &&
+      this.addressTypeInfo.scripts.values().next().value?.scriptPath?.length / 2 > 33;
+    this.addressTypeInfo = this.addressTypeInfo.clone();
+    this.setBalancePeriod(this.showBalancePeriod() ? '1m' : 'all');
   }
 
   updateChainStats(): void {
@@ -666,40 +1061,93 @@ export class AddressComponent implements OnInit, OnDestroy {
     return false;
   }
 
-  setActiveBalanceTab(tab: 'btc' | 'cat20'): void {
-    this.activeBalanceTab = tab;
+  private syncBalanceTab(): void {
+    const requested = this.route.snapshot.queryParamMap.get('balance');
+    const tab = requested === 'cat20' || requested === 'cat721' ? requested : 'btc';
+    if (tab !== this.activeBalanceTab) {this.setActiveBalanceTab(tab);}
+    this.syncSources();
   }
 
-  setActiveTransactionTab(tab: 'all' | 'cat20'): void {
+  setActiveBalanceTab(tab: BalanceTab): void {
+    this.activeBalanceTab = tab;
+    this.refreshing = false;
+    this.balanceFailed = false;
+    this.baseUnits = false;
+    this.resetAssets([]);
+    this.balances$ = null;
+    if (tab === 'btc') { return; }
+
+    // AsyncPipe unsubscribes on address/tab changes. An online event retries
+    // only the currently failed panel and never restarts a pending request.
+    const collections = tab === 'cat721';
+    const request: Observable<CollectionBalancesData | TokenBalancesData> = collections
+      ? this.tracker.getCollectionBalances(this.addressString)
+      : this.tracker.getTokenBalances(this.addressString);
+    // Scope the last good snapshot to one owner, chain and tab. A failed
+    // refresh must not turn a non-empty portfolio into an empty account.
+    let snapshot: Balances | undefined;
+    this.balances$ = this.reloadBalances.pipe(
+      startWith(undefined),
+      switchMap(() => request.pipe(
+        timeout(18000),
+        map((data): Balances => {
+          const entries = catalogHoldings(data, collections);
+          const height = data.trackerBlockHeight;
+          if (snapshot && height < snapshot.height) { return { ...snapshot, stale: 'older' }; }
+          const old = new Map(snapshot?.items.map(item => [item.id, item] as const));
+          const items = entries.map(item => {
+            const prev = old.get(item.id);
+            const changed = prev && prev.hash === item.hash && prev.decimals === item.decimals && prev.raw !== item.raw;
+            return { ...item, balance: formatTokenAmount(item.raw, item.decimals), previous: changed ? prev.balance : undefined };
+          });
+          this.similarAssets = similarHoldings(items);
+          this.zeroCount = items.filter(item => item.raw === '0').length;
+          if (snapshot) {
+            const page = this.balancePage;
+            this.filterBalances(this.assetQuery, items);
+            this.selectBalancePage(Math.max(1, Math.min(page, this.balancePageCount)));
+          } else {
+            this.displayHoldings(items);
+          }
+          snapshot = { items, height };
+          return snapshot;
+        }),
+        catchError(() => {
+          this.balanceFailed = true;
+          return of<Balances>(snapshot ? { ...snapshot, stale: 'failed' } : { error: true, items: [], height: null });
+        }),
+        tap(() => { this.refreshing = false; }),
+      )),
+    );
+  }
+
+  private resolveContract(hash: string): Observable<ContractAsset> {
+    // Require an exact script match before linking a named asset.
+    return this.cat20ApiService.getToken$(hash).pipe(
+      switchMap(token => {
+        if (token?.tokenScriptHash === hash && /^[a-f0-9]{64}_\d+$/i.test(token.tokenId)) {
+          return of({ kind: 'CAT20', id: token.tokenId, name: token.name || token.symbol });
+        }
+        return this.tracker.getCollectionInfo(hash).pipe(
+          map(collection => collection?.collectionScriptHash === hash && /^[a-f0-9]{64}_\d+$/i.test(collection.collectionId)
+            ? { kind: 'CAT721', id: collection.collectionId, name: collection.name || collection.symbol }
+            : null),
+        );
+      }),
+      timeout(18000),
+      catchError(() => of(null)),
+    );
+  }
+
+  setActiveTransactionTab(tab: 'all' | 'cat20' | 'ledger'): void {
     this.activeTransactionTab = tab;
+    if (tab === 'all' && this.isLoadingTransactions) { this.schedulePreview(); }
+    if (tab === 'ledger') {this.updateLedger();}
 
     // Load CAT20 transactions when switching to CAT20 tab
     if (tab === 'cat20' && this.cat20Transactions.length === 0 && !this.isLoadingCat20Transactions) {
       this.loadCat20Transactions();
     }
-  }
-
-  loadCat20Balances(): void {
-    if (!this.addressString) {
-      return;
-    }
-
-    this.isLoadingCat20Balances = true;
-    this.cat20ApiService.getCat20Balances(this.addressString).subscribe({
-      next: (balances: Cat20Balance[]) => {
-        this.cat20Balances = balances;
-        this.cat20BalancesTotalPages = Math.ceil(balances.length / this.cat20BalancesPageSize);
-        this.cat20BalancesPage = 1; // Reset to first page
-        this.isLoadingCat20Balances = false;
-      },
-      error: (error: any) => {
-        console.error('Error loading CAT20 balances:', error);
-        this.cat20Balances = [];
-        this.cat20BalancesTotalPages = 1;
-        this.cat20BalancesPage = 1;
-        this.isLoadingCat20Balances = false;
-      }
-    });
   }
 
   loadCat20Transactions(): void {
@@ -708,27 +1156,31 @@ export class AddressComponent implements OnInit, OnDestroy {
     }
 
     this.isLoadingCat20Transactions = true;
-    this.cat20ApiService.getCat20Transactions(
-      this.addressString,
-      this.cat20TransactionsOffset,
-      this.cat20TransactionsLimit
+    this.cat20TransactionsFailed = false;
+    this.cat20IndexBlocked = false;
+    this.cat20Subscription = this.tracker.getTokenTransactions(
+      this.addressString, this.cat20TransactionsOffset, ownerHistoryLimit
+    ).pipe(
+      map(data => ownerHistoryPage(data, this.cat20TransactionsOffset, this.cat20Transactions.map(tx => tx.txid))),
+      switchMap(page => page.ids.length
+        ? this.electrsApiService.getRawTxsByIds$(page.ids).pipe(
+            map(txs => ({ page, txs: matchTransactionBatch(page.ids, txs) })))
+        : of({ page, txs: [] as Transaction[] })),
+      timeout(24000),
     ).subscribe({
-      next: (result: { txs: Transaction[], total: number }) => {
-        if (result.txs.length === 0) {
-          this.fullyCat20Loaded = true;
-        } else {
-          this.cat20Transactions = [...this.cat20Transactions, ...result.txs];
-          this.cat20TransactionsTotal = result.total;
-          this.cat20TransactionsOffset += result.txs.length;
-
-          if (this.cat20Transactions.length >= result.total) {
-            this.fullyCat20Loaded = true;
-          }
+      next: ({ page, txs }) => {
+        this.cat20TransactionsTotal = page.total;
+        this.cat20TransactionsOffset = page.offset;
+        if (txs.length) {
+          this.tokenLabels.add(txs);
+          this.cat20Transactions = [...this.cat20Transactions, ...txs];
         }
+        this.cat20IndexBlocked = this.cat20TransactionsFailed = page.blocked;
+        this.fullyCat20Loaded = this.cat20Transactions.length === page.total;
         this.isLoadingCat20Transactions = false;
       },
-      error: (error: any) => {
-        console.error('Error loading CAT20 transactions:', error);
+      error: () => {
+        this.cat20TransactionsFailed = true;
         this.isLoadingCat20Transactions = false;
       }
     });
@@ -736,32 +1188,6 @@ export class AddressComponent implements OnInit, OnDestroy {
 
   loadMoreCat20Transactions(): void {
     this.loadCat20Transactions();
-  }
-
-  formatTokenBalance(balance: string, decimals: number): string {
-    try {
-      const balanceNum = parseFloat(balance);
-      if (isNaN(balanceNum)) {
-        return '0';
-      }
-      const actualBalance = balanceNum / Math.pow(10, decimals);
-      return actualBalance.toLocaleString('en-US', {
-        minimumFractionDigits: 0,
-        maximumFractionDigits: decimals
-      });
-    } catch (e) {
-      return '0';
-    }
-  }
-
-  get paginatedCat20Balances(): Cat20Balance[] {
-    const startIndex = (this.cat20BalancesPage - 1) * this.cat20BalancesPageSize;
-    const endIndex = startIndex + this.cat20BalancesPageSize;
-    return this.cat20Balances.slice(startIndex, endIndex);
-  }
-
-  onCat20BalancesPageChange(page: number): void {
-    this.cat20BalancesPage = page;
   }
 
   showBalancePeriod(): boolean {
@@ -772,12 +1198,16 @@ export class AddressComponent implements OnInit, OnDestroy {
     );
   }
 
-  @HostListener('window:resize', ['$event'])
-  onResize(): void {
-    this.isMobile = window.innerWidth < 768;
-  }
-
   ngOnDestroy(): void {
+    this.host.nativeElement.removeEventListener('click', this.rememberHolding, true);
+    this.closeSources();
+    this.checkSubscription?.unsubscribe();
+    this.networkSubscription?.unsubscribe();
+    this.balanceRoute?.unsubscribe();
+    this.cat20Subscription?.unsubscribe();
+    this.cancelHistory();
+    this.historyLabels.clear();
+    this.tokenLabels.clear();
     this.mainSubscription.unsubscribe();
     this.mempoolTxSubscription.unsubscribe();
     this.mempoolRemovedTxSubscription.unsubscribe();

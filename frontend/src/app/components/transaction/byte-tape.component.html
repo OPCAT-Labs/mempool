@@ -1,0 +1,124 @@
+<details #panel [open]="expanded" (toggle)="panel.open !== expanded && open(panel.open)" class="byte-tape" id="bytes">
+  <summary>
+    <strong i18n="@@tape800.title">Byte layout</strong>
+    <b>{{ tx.size | number }} B</b>
+    @if (layout && layout.size === tx.size) {
+      <span class="byte-bar" aria-hidden="true">
+        <i style="--ink:var(--in)" [style.flex-grow]="layout.input"></i>
+        <i style="--ink:var(--out)" [style.flex-grow]="layout.output"></i>
+        <i style="--ink:var(--data)" [style.flex-grow]="layout.data"></i>
+        <i style="--ink:var(--meta)" [style.flex-grow]="layout.meta"></i>
+      </span>
+    }
+  </summary>
+  <div class="byte-count">{{ tx.vin?.length | number }} vin · {{ tx.vout?.length | number }} vout</div>
+  @if (layout; as map) {
+    @if (map.size !== tx.size) {
+      <p class="byte-gap"><span i18n="@@tape800.diff">Node size − reconstructed size</span> {{ (tx.size - map.size) | number }} B</p>
+    } @else {
+      <div class="byte-grid">
+        <button type="button" class="take-input"
+          (click)="selectLargest('input')" [disabled]="!map.input || !fields.length" [attr.aria-pressed]="current?.part === 'input'" style="--ink:var(--in)">
+          <span i18n="@@tape800.in">Input scripts</span><b class="byte-in">{{ map.input | number }} B</b><small>{{ map.input / map.size | percent:'1.2-2' }}</small>
+        </button>
+        <button type="button" class="take-output"
+          (click)="selectLargest('output')" [disabled]="!map.output || !fields.length" [attr.aria-pressed]="current?.part === 'output'" style="--ink:var(--out)">
+          <span i18n="@@tape800.out">Locking scripts</span><b class="byte-out">{{ map.output | number }} B</b><small>{{ map.output / map.size | percent:'1.2-2' }}</small>
+        </button>
+        <button type="button" class="take-data"
+          (click)="selectLargest('data')" [disabled]="!map.data || !fields.length" [attr.aria-pressed]="current?.part === 'data'" style="--ink:var(--data)">
+          <span i18n="@@tape800.data">Output data</span><b class="byte-data">{{ map.data | number }} B</b><small>{{ map.data / map.size | percent:'1.2-2' }}</small>
+        </button>
+        <button type="button" class="take-meta"
+          (click)="selectLargest('meta')" [disabled]="!map.meta || !fields.length" [attr.aria-pressed]="current?.part === 'meta'" style="--ink:var(--meta)">
+          <span i18n="@@tape800.meta">Structure</span><b class="byte-meta">{{ map.meta | number }} B</b><small>{{ map.meta / map.size | percent:'1.2-2' }}</small>
+        </button>
+    </div>
+    @if (current; as field) {
+      <div class="field-panel">
+        <div class="field-axis"><span>0</span><span i18n="@@tape800.wire">Serialized order</span><span>{{ map.size - 1 | number }}</span></div>
+        <div class="field-scale" role="slider" tabindex="0" aria-valuemin="1"
+          aria-label="Serialized field" i18n-aria-label="@@tape800.slider"
+          [attr.aria-valuenow]="fieldIndex + 1" [attr.aria-valuemax]="fields.length"
+          [attr.aria-valuetext]="(field.side ? field.side + ' ' + field.index + ' · ' : '') + field.label + ' · ' + field.start"
+          (keydown)="step($event)" (click)="atPixel($event)" dir="ltr">
+          @if (fields.length <= 512) {
+            @for (item of fields; track item.start) {
+              <i [class]="item.part" [style.flex-grow]="item.size" [class.hit]="item === field"></i>
+            }
+          }
+          <em [style.left.%]="field.start / map.size * 100" [style.width.%]="field.size / map.size * 100"></em>
+        </div>
+        <div class="byte-tools">
+          <label for="tx-byte" i18n="@@tape800.offset">Byte offset</label>
+          <input #offsetBox class="seek-byte" id="tx-byte" type="text" inputmode="numeric" autocomplete="off"
+            [attr.aria-invalid]="invalid" [value]="draft" (input)="draft = offsetBox.value" (keydown.enter)="seek(offsetBox.value)">
+          <button type="button" class="seek-action" (click)="seek(offsetBox.value)" i18n="@@tape800.go">Go to byte</button>
+          @if (!invalid) {
+          <a #byteLink class="byte-link" [routerLink]="['/tx' | relativeUrl, tx.txid]" [queryParams]="{byte:position}"
+            fragment="bytes" i18n="@@tape800.link">Link to byte</a>
+          <app-clipboard [text]="byteLink.href"></app-clipboard>
+          } @else {
+            <span class="seek-error" role="alert"><span i18n="@@tape800.only">Enter an integer from</span> 0 – {{tx.size - 1 | number}}</span>
+          }
+        </div>
+        <div class="field-head" aria-live="polite">
+          <b class="field-name">@if (field.side) { {{field.side}} {{field.index}} · }{{field.label}}</b>
+          <strong class="field-size">{{field.size | number}} B</strong>
+          <span><span i18n="@@tape800.range">Byte range · from 0</span> <b class="field-range">{{field.start | number}} – {{field.start + field.size - 1 | number}}</b></span>
+        </div>
+        @if (field.part === 'data' && field.index <= 1 && !invalid) {
+          <app-packet-lens [fields]="fields" [position]="position" [txid]="tx.txid"
+            (locate)="seek($event.toString())" (highlight)="reveal($event)"></app-packet-lens>
+        }
+        @if (hex) {
+          @if (field.part === 'meta') { <small i18n="@@tape800.rebuilt">Reconstructed bytes</small> }
+          <div #raw class="hex-view" dir="ltr" tabindex="-1" (keydown.escape)="returnToSource()"><code class="hex-page">{{before}}<mark>{{active}}</mark>{{after}}</code>
+            <code class="hex-readable">{{ readable }}</code>
+          </div>
+          @if (field.size > pageSize) {
+            <div class="hex-controls">
+              <button type="button" class="hex-prev" [disabled]="!offset" (click)="page(offset - pageSize)" i18n="@@tape800.earlier">Previous bytes</button>
+              <b class="hex-offset">{{field.start + offset | number}} – {{field.start + offset + hex.length/2 - 1 | number}}</b>
+              <button type="button" class="hex-next" [disabled]="offset + pageSize >= field.size" (click)="page(offset + pageSize)" i18n="@@tape800.later">Next bytes</button>
+            </div>
+          }
+          <div class="byte-tools byte-find">
+            <label for="field-query" i18n="@@tape800.needle">Hex in this field</label>
+            <input #queryBox type="text" id="field-query" class="field-query" autocomplete="off" maxlength="96"
+              spellcheck="false" [value]="query" (input)="changeQuery(queryBox.value)" (keydown.enter)="find(queryBox.value, !!match)">
+            <button type="button" (click)="find(queryBox.value)" i18n="@@tape800.find">Find</button>
+            @if (match) {
+              <button type="button" class="find-again" (click)="find(query, true)" i18n="@@tape800.more">Next match ↻</button>
+            }
+            <span role="status">
+              @if (match) { <b class="field-match">{{ match.start | number }} – {{ match.end | number }}</b> }
+              @if (searchError === 'invalid') { <span class="field-bad" i18n="@@tape800.hexError">Use 1–32 whole bytes in hex.</span> }
+              @if (searchError === 'missing') { <span class="field-miss" i18n="@@tape800.miss">No match in this field.</span> }
+            </span>
+          </div>
+        } @else {
+          <small i18n="@@tape800.unread">Byte value unavailable.</small>
+        }
+        <div class="field-jump">
+          @if (field.side) {
+            <a class="byte-flow" [routerLink]="['/tx' | relativeUrl, tx.txid]" fragment="flow"
+              [queryParams]="{showFlow:true, trace:'ledger-' + field.side + '-' + field.index}">
+              <span i18n="@@tape800.trace">Trace</span> {{ field.side }} {{ field.index }} ↗
+            </a>
+          }
+          <button type="button" class="prev-like" [disabled]="peerIndex <= 0" (click)="select(peers[peerIndex-1])" i18n="@@tape800.prev">Previous of kind</button>
+          <b>{{peerIndex + 1}} / {{peers.length}}</b>
+          <button type="button" class="next-like" [disabled]="peerIndex + 1 >= peers.length" (click)="select(peers[peerIndex+1])" i18n="@@tape800.next">Next of kind</button>
+          <button type="button" class="byte-save" (click)="save()" i18n="@@tape800.csv">All fields · CSV</button>
+        </div>
+      </div>
+    } @else if (expanded) {
+      <p i18n="@@tape800.limit">Only totals are available for this transaction.</p>
+    }
+    }
+    <p class="byte-balance"><span i18n="@@tape800.total">Reconstructed size</span> {{ map.size | number }} B</p>
+  } @else {
+    <p class="byte-unknown" i18n="@@tape800.unknown">Incomplete or unsupported fields. Byte layout unavailable.</p>
+  }
+</details>

@@ -1,3 +1,4 @@
+import { MiningChart } from '@components/graphs/mining-chart';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -7,16 +8,11 @@ import {
   OnInit,
   HostBinding,
 } from '@angular/core';
-import { EChartsOption } from '@app/graphs/echarts';
-import { Observable } from 'rxjs';
-import { map, share, startWith, switchMap, tap } from 'rxjs/operators';
+import { echarts, EChartsOption } from '@app/graphs/echarts';
 import { ApiService } from '@app/services/api.service';
 import { SeoService } from '@app/services/seo.service';
 import { formatNumber } from '@angular/common';
-import { UntypedFormBuilder, UntypedFormGroup } from '@angular/forms';
-import { StorageService } from '@app/services/storage.service';
-import { MiningService } from '@app/services/mining.service';
-import { ActivatedRoute } from '@angular/router';
+import { BlockSamples, sizeSamples } from '../graphs/block-samples';
 import { download, formatterXAxis } from '@app/shared/graphs.utils';
 import { StateService } from '@app/services/state.service';
 
@@ -37,11 +33,12 @@ import { StateService } from '@app/services/state.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BlockSizesWeightsGraphComponent implements OnInit {
-  @Input() right: number | string = 45;
-  @Input() left: number | string = 75;
+  @Input() right: number | string = 20;
+  @Input() left: number | string = 10;
 
-  miningWindowPreference: string;
-  radioGroupForm: UntypedFormGroup;
+  readonly range = new MiningChart('24h');
+  get timespan(): string { return this.range.period; }
+  get isLoading(): boolean { return this.range.loading; }
 
   chartOptions: EChartsOption = {};
   chartInitOptions = {
@@ -50,371 +47,121 @@ export class BlockSizesWeightsGraphComponent implements OnInit {
 
   @HostBinding('attr.dir') dir = 'ltr';
 
-  blockSizesWeightsObservable$: Observable<any>;
-  isLoading = true;
-  formatNumber = formatNumber;
-  timespan = '';
-  chartInstance: any = undefined;
+  samples: BlockSamples;
+  latest = '';
+  chartInstance: echarts.ECharts = undefined;
 
   constructor(
     @Inject(LOCALE_ID) public locale: string,
     private seoService: SeoService,
     private apiService: ApiService,
-    private formBuilder: UntypedFormBuilder,
-    private storageService: StorageService,
-    private miningService: MiningService,
     public stateService: StateService,
-    private route: ActivatedRoute
   ) {}
 
   ngOnInit(): void {
-    let firstRun = true;
-
     this.seoService.setTitle(
-      $localize`:@@56fa1cd221491b6478998679cba2dc8d55ba330d:Block Sizes and Weights`
+      $localize`:@@charts.blockSizeTitle:Block Sizes`
     );
     this.seoService.setDescription(
-      $localize`:@@meta.description.bitcoin.graphs.block-sizes:See Bitcoin block sizes (MB) and block weights (weight units) visualized over time.`
+      $localize`:@@charts.sizeDescription:Explore block sizes in MB over time.`
     );
-    this.miningWindowPreference = this.miningService.getDefaultTimespan('24h');
-    this.radioGroupForm = this.formBuilder.group({
-      dateSpan: this.miningWindowPreference,
-    });
-    this.radioGroupForm.controls.dateSpan.setValue(this.miningWindowPreference);
-
-    this.route.fragment.subscribe((fragment) => {
-      if (
-        ['24h', '3d', '1w', '1m', '3m', '6m', '1y', '2y', '3y', 'all'].indexOf(
-          fragment
-        ) > -1
-      ) {
-        this.radioGroupForm.controls.dateSpan.setValue(fragment, {
-          emitEvent: false,
-        });
-      }
-    });
-
-    this.blockSizesWeightsObservable$ = this.radioGroupForm
-      .get('dateSpan')
-      .valueChanges.pipe(
-        startWith(this.radioGroupForm.controls.dateSpan.value),
-        switchMap((timespan) => {
-          this.timespan = timespan;
-          if (!firstRun) {
-            this.storageService.setValue('miningWindowPreference', timespan);
-          }
-          firstRun = false;
-          this.miningWindowPreference = timespan;
-          this.isLoading = true;
-          return this.apiService
-            .getHistoricalBlockSizesAndWeights$(timespan)
-            .pipe(
-              tap((response) => {
-                const data = response.body;
-                this.prepareChartOptions({
-                  sizes: data.sizes.map((val) => [
-                    val.timestamp * 1000,
-                    val.avgSize / 1000000,
-                    val.avgHeight,
-                  ]),
-                  weights: data.weights.map((val) => [
-                    val.timestamp * 1000,
-                    val.avgWeight / 1000000,
-                    val.avgHeight,
-                  ]),
-                  sizePerWeight: data.weights.map((val, i) => [
-                    val.timestamp * 1000,
-                    data.sizes[i].avgSize / (val.avgWeight / 4),
-                    val.avgHeight,
-                  ]),
-                });
-                this.isLoading = false;
-              }),
-              map((response) => {
-                return {
-                  blockCount: parseInt(
-                    response.headers.get('x-total-count'),
-                    10
-                  ),
-                };
-              })
-            );
-        }),
-        share()
-      );
+    this.range.bind(
+      period => this.apiService.getHistoricalBlockSizesAndWeights$(period),
+      response => {
+        const { sizes, weights } = response.body;
+        this.samples = sizeSamples(sizes, weights);
+        const data = this.samples.rows.map(row => [row.time * 1000, row.value / 1e6, row.height, row.extra]);
+        this.latest = data.length ? this.size(data[data.length - 1][1]) : '';
+        this.chartOptions = data.length ? this.options(data) : {};
+      },
+    );
   }
 
-  prepareChartOptions(data) {
-    let title: object;
-    if (data.sizes.length === 0) {
-      title = {
-        textStyle: {
-          color: 'grey',
-          fontSize: 15,
-        },
-        text: $localize`:@@23555386d8af1ff73f297e89dd4af3f4689fb9dd:Indexing blocks`,
-        left: 'center',
-        top: 'center',
-      };
-    }
+  private size(mb: number): string {
+    if (mb < 0.001) { return formatNumber(mb * 1e6, this.locale, '1.0-2') + ' B'; }
+    if (mb < 1) { return formatNumber(mb * 1e3, this.locale, '1.0-3') + ' kB'; }
+    return formatNumber(mb, this.locale, '1.0-6') + ' MB';
+  }
 
-    this.chartOptions = {
-      title: title,
+  private options(sizes: number[][]): EChartsOption {
+    const name = $localize`:@@7faaaa08f56427999f3be41df1093ce4089bbd75:Size`;
+    return {
+      // SVG export reads the rendered background, not getDataURL's canvas option.
+      backgroundColor: '#101b2f',
       animation: false,
-      color: ['#FDD835', '#D81B60', '#039BE5'],
-      grid: {
-        top: 30,
-        bottom: 70,
-        right: this.right,
-        left: this.left,
-      },
+      color: ['#FDD835'],
+      grid: { top: 42, containLabel: true, bottom: 70, right: this.right, left: this.left },
       tooltip: {
-        show: !this.isMobile(),
+        show: true,
+        confine: true,
         trigger: 'axis',
-        axisPointer: {
-          type: 'line',
-        },
-        backgroundColor: 'rgba(17, 19, 31, 1)',
-        borderRadius: 4,
-        shadowColor: 'rgba(0, 0, 0, 0.5)',
-        textStyle: {
-          color: 'var(--tooltip-grey)',
-          align: 'left',
-        },
-        borderColor: '#000',
-        formatter: (ticks) => {
-          let tooltip = `<b style="color: white; margin-left: 2px">${formatterXAxis(
-            this.locale,
-            this.timespan,
-            parseInt(ticks[0].axisValue, 10)
-          )}</b><br>`;
-
-          for (const tick of ticks) {
-            if (tick.seriesIndex === 0) {
-              // Size
-              tooltip += `${tick.marker} ${tick.seriesName}: ${formatNumber(
-                tick.data[1],
-                this.locale,
-                '1.2-2'
-              )} MB`;
-            } else if (tick.seriesIndex === 1) {
-              // Weight
-              tooltip += `${tick.marker} ${tick.seriesName}: ${formatNumber(
-                tick.data[1],
-                this.locale,
-                '1.2-2'
-              )} MWU`;
-            } else if (tick.seriesIndex === 2) {
-              // Size per weight
-              tooltip += `${tick.marker} ${tick.seriesName}: ${formatNumber(
-                tick.data[1],
-                this.locale,
-                '1.2-2'
-              )} B`;
-            }
-            tooltip += `<br>`;
+        axisPointer: { type: 'line' },
+        backgroundColor: '#0b172b',
+        textStyle: { color: '#ebf4ff', fontSize: 12 },
+        borderColor: '#31496c',
+        formatter: (ticks): string => {
+          if (!Array.isArray(ticks) || !ticks.length) { return ''; }
+          const tick = ticks[0];
+          const [time, mb, height, weight] = tick.data as number[];
+          let tooltip = '<b>' + (this.samples.utc ? new Date(time).toISOString().slice(0, 19).replace('T', ' ') + ' UTC' : formatterXAxis(this.locale, this.timespan, time)) + '</b><br>';
+          tooltip += tick.marker + ' ' + name + ': ' + this.size(mb) + '<br>';
+          if (weight > 0) {
+            const label = $localize`:@@919f2fd60a898850c24b1584362bbf18a4628bcb:Weight`;
+            tooltip += label + ': ' + formatNumber(weight, this.locale, '1.0-2') + ' WU<br>';
+            tooltip += formatNumber(mb * 1e6 / weight, this.locale, '1.0-4') + ' B/WU<br>';
           }
-
-          if (['24h', '3d'].includes(this.timespan)) {
-            tooltip +=
-              `<small>` + $localize`At block: ${ticks[0].data[2]}` + `</small>`;
-          } else {
-            tooltip +=
-              `<small>` +
-              $localize`Around block: ${ticks[0].data[2]}` +
-              `</small>`;
+          if (height !== null) {
+            const location = $localize`Around block: ${height}`;
+            tooltip += '<small>' + location + '</small>';
           }
-
           return tooltip;
         },
       },
-      xAxis:
-        data.sizes.length === 0
-          ? undefined
-          : {
-              type: 'time',
-              splitNumber: this.isMobile() ? 5 : 10,
-              axisLabel: {
-                hideOverlap: true,
-              },
-            },
-      legend:
-        data.sizes.length === 0
-          ? undefined
-          : {
-              padding: 10,
-              data: [
-                {
-                  name: $localize`:@@7faaaa08f56427999f3be41df1093ce4089bbd75:Size`,
-                  inactiveColor: 'rgb(110, 112, 121)',
-                  textStyle: {
-                    color: 'white',
-                  },
-                  icon: 'roundRect',
-                },
-              ],
-              selected: JSON.parse(
-                this.storageService.getValue('sizes_weights_legend')
-              ) ?? {
-                Size: true,
-              },
-            },
-      yAxis:
-        data.sizes.length === 0
-          ? undefined
-          : [
-              {
-                type: 'value',
-                position: 'left',
-                min: (value) => {
-                  return value.min * 0.9;
-                },
-                axisLabel: {
-                  color: 'rgb(110, 112, 121)',
-                  formatter: (val) => {
-                    return `${Math.round(val * 100) / 100} MWU`;
-                  },
-                },
-                splitLine: {
-                  lineStyle: {
-                    type: 'dotted',
-                    color: 'var(--transparent-fg)',
-                    opacity: 0.25,
-                  },
-                },
-              },
-            ],
-      series:
-        data.sizes.length === 0
-          ? []
-          : [
-              {
-                zlevel: 1,
-                name: $localize`:@@7faaaa08f56427999f3be41df1093ce4089bbd75:Size`,
-                showSymbol: false,
-                symbol: 'none',
-                data: data.sizes,
-                type: 'line',
-                lineStyle: {
-                  width: 2,
-                },
-                markLine: {
-                  silent: true,
-                  symbol: 'none',
-                  lineStyle: {
-                    type: 'solid',
-                    color: 'var(--transparent-fg)',
-                    opacity: 1,
-                    width: 1,
-                  },
-                  data: [
-                    {
-                      yAxis: 1,
-                      label: {
-                        position: 'end',
-                        show: true,
-                        color: '#ffffff',
-                        formatter: `1 MB`,
-                      },
-                    },
-                  ],
-                },
-              },
-              {
-                zlevel: 1,
-                yAxisIndex: 0,
-                name: $localize`:@@919f2fd60a898850c24b1584362bbf18a4628bcb:Weight`,
-                showSymbol: false,
-                symbol: 'none',
-                data: data.weights,
-                type: 'line',
-                lineStyle: {
-                  width: 2,
-                },
-              },
-              {
-                zlevel: 1,
-                yAxisIndex: 0,
-                name: $localize`Size per weight`,
-                showSymbol: false,
-                symbol: 'none',
-                data: data.sizePerWeight,
-                type: 'line',
-                lineStyle: {
-                  width: 2,
-                },
-              },
-            ],
+      xAxis: {
+        type: 'time',
+        splitNumber: this.isMobile() ? 3 : 9,
+        axisLabel: { hideOverlap: true, padding: [0, 4], color: '#a8bad7' },
+      },
+      // There is no second series to compare. A toggle would leave the entire plot blank.
+      legend: {
+        selectedMode: false,
+        padding: 10,
+        data: [{ name, textStyle: { color: 'white' }, icon: 'roundRect' }],
+      },
+      yAxis: {
+        type: 'value',
+        position: 'left',
+        min: 0,
+        axisLabel: { color: '#a8bad7', fontSize: 11, formatter: value => this.size(value) },
+        splitLine: { lineStyle: { type: 'dotted', color: '#a8bad7', opacity: 0.25 } },
+      },
+      series: [{
+        name,
+        showSymbol: sizes.length === 1,
+        symbol: 'circle',
+        data: sizes,
+        type: 'line',
+        lineStyle: { width: 2 },
+      }],
       dataZoom: [
-        {
-          type: 'inside',
-          realtime: true,
-          zoomLock: true,
-          maxSpan: 100,
-          minSpan: 5,
-          moveOnMouseMove: false,
-        },
-        {
-          showDetail: false,
-          show: true,
-          type: 'slider',
-          brushSelect: false,
-          realtime: true,
-          left: 20,
-          right: 15,
-          selectedDataBackground: {
-            lineStyle: {
-              color: '#fff',
-              opacity: 0.45,
-            },
-            areaStyle: {
-              opacity: 0,
-            },
-          },
-        },
+        { type: 'inside', zoomLock: true, zoomOnMouseWheel: false, maxSpan: 100, minSpan: 5, moveOnMouseMove: false },
+        { type: 'slider', brushSelect: false, showDetail: false, left: 20, right: 15 },
       ],
     };
   }
 
-  onChartInit(ec) {
-    if (this.chartInstance !== undefined) {
-      return;
-    }
-
+  onChartInit(ec: echarts.ECharts): void {
     this.chartInstance = ec;
-
-    this.chartInstance.on('legendselectchanged', (e) => {
-      this.storageService.setValue(
-        'sizes_weights_legend',
-        JSON.stringify(e.selected)
-      );
-    });
   }
 
-  isMobile() {
+  isMobile(): boolean {
     return window.innerWidth <= 767.98;
   }
 
-  onSaveChart() {
-    // @ts-ignore
-    const prevBottom = this.chartOptions.grid.bottom;
-    const now = new Date();
-    // @ts-ignore
-    this.chartOptions.grid.bottom = 40;
-    this.chartOptions.backgroundColor = 'var(--active-bg)';
-    this.chartInstance.setOption(this.chartOptions);
-    download(
-      this.chartInstance.getDataURL({
-        pixelRatio: 2,
-        excludeComponents: ['dataZoom'],
-      }),
-      `block-sizes-weights-${this.timespan}-${Math.round(
-        now.getTime() / 1000
-      )}.svg`
-    );
-    // @ts-ignore
-    this.chartOptions.grid.bottom = prevBottom;
-    this.chartOptions.backgroundColor = 'none';
-    this.chartInstance.setOption(this.chartOptions);
+  onSaveChart(): void {
+    if (this.isLoading || this.range.failed || !this.chartInstance || !this.chartOptions.series) { return; }
+    download(this.chartInstance.getDataURL({
+      excludeComponents: ['dataZoom'],
+    }), `block-sizes-weights-${this.timespan}-${Math.round(Date.now() / 1000)}.svg`);
   }
 }

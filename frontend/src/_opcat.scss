@@ -1,0 +1,224 @@
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  src: url('/resources/opcat/inter.woff2') format('woff2');
+  font-display: swap;
+}
+
+body:has(app-master-page) {
+  padding-bottom: 0;
+  background: #f5f8fc;
+}
+app-master-page {
+  --bg: #fff;
+  --active-bg: #f5f8fc;
+  --hover-bg: #edf3ff;
+  --fg: #101c35;
+  --nav-bg: white;
+  --title-fg: #203257;
+  --link-color: #255ee6;
+  --link-hover-color: #1344c0;
+  --primary: #3065ed;
+  --secondary: #ecf2fc;
+  --tertiary: #3065ed;
+  --success: #088565;
+  --info: #265de3;
+  --icon: #5b7199;
+  --skeleton-bg: #edf2f9;
+  --skeleton-bg-light: #f7f9fc;
+  --box-bg: #fff;
+  --stat-box-bg: #f6f9fe;
+  --alert-bg: #eff4ff;
+  --transparent-fg: #64748b;
+  --fade-out-box-bg-start: #ffffff00;
+  --fade-out-box-bg-end: #fff;
+  --green: #068564;
+  --yellow: #b57507;
+  --grey: #64748b;
+  font:
+    400 15px/1.5 Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  a,
+  .btn-link {
+    color: var(--link-color);
+  }
+  a:hover,
+  .btn-link:hover {
+    color: var(--link-hover-color);
+  }
+  :focus-visible:not(input) {
+    outline: 2px solid #3065ed !important;
+    outline-offset: 3px;
+  }
+  .container,
+  .container-xl {
+    max-width: 1248px;
+    padding-inline: 16px;
+  }
+  .card,
+  .box {
+    background: white;
+    border: 1px solid #e1e8f2;
+    border-radius: 15px;
+    box-shadow: 0 3px 8px #1f417005;
+  }
+  .title-block {
+    border: none;
+    padding-top: 0;
+    padding-bottom: 22px;
+  }
+  h1 {
+    letter-spacing: -0.035em;
+    font-weight: 680;
+    font-size: clamp(23px, 2.1vw, 31px);
+  }
+  h2 {
+    font-weight: 630;
+    letter-spacing: -0.025em;
+    font-size: 21px;
+  }
+  .table {
+    color: #243552;
+  }
+  .table td,
+  .table th {
+    border-color: #e4ebf4;
+  }
+  .table-hover tbody tr:hover {
+    color: var(--fg);
+    background-color: var(--hover-bg);
+  }
+  .btn-primary,
+  .btn-purple,
+  .badge-primary,
+  .page-item.active .page-link {
+    color: white;
+    background-color: var(--primary);
+    border-color: var(--primary);
+  }
+  .btn-secondary,
+  .btn-outline-info,
+  .btn-outline-secondary,
+  .page-link,
+  .nav-tabs .nav-link.active {
+    color: var(--link-color);
+    background: #fff;
+    border-color: #dce5f2;
+  }
+  .btn:not(.btn-link) {
+    border-radius: 8px;
+  }
+  .btn-primary:hover,
+  .btn-primary.active,
+  .btn-purple:hover {
+    background-color: #1a4ecf;
+    border-color: #1a4ecf;
+  }
+  .btn-outline-info:hover,
+  .btn-secondary:hover,
+  .page-link:hover {
+    color: #104cca;
+    background: #edf3ff;
+  }
+  .page-item.disabled .page-link {
+    background: #f2f5fb;
+    color: #8594ae;
+    border-color: #e4eaf2;
+  }
+  .dropdown-menu {
+    border: 1px solid #e1e8f2;
+    background: white;
+    padding: 6px;
+    border-radius: 12px;
+    box-shadow: 0 8px 28px #13326918;
+  }
+  .dropdown-item {
+    padding: 10px 16px;
+    border-radius: 7px;
+    font-size: 14px;
+    font-weight: 500;
+    color: #354660;
+    line-height: 1.4;
+  }
+  .dropdown-item:hover,
+  .dropdown-item:focus,
+  .dropdown-item.selected,
+  .dropdown-item.active {
+    background: #edf3ff;
+    color: #2058e0;
+  }
+  .form-control:not([role='combobox']),
+  .custom-select {
+    background-color: white;
+    border: 1px solid #d7e1ed;
+    color: var(--fg);
+    border-radius: 9px;
+  }
+  .input-group-text {
+    background: #f5f8fc !important;
+    border-color: #e2e8f1 !important;
+  }
+  .text-muted {
+    color: #66748c !important;
+  }
+  .alert-mempool {
+    color: #22467c;
+  }
+  app-clipboard .btn-link path {
+    fill: #7086ad;
+  }
+  app-clipboard .btn-link:hover path {
+    fill: var(--primary);
+  }
+  app-clipboard .copied-message {
+    background: white;
+    border: 1px solid #dde6f6;
+    box-shadow: 0 4px 12px #10366912;
+  }
+  @media (max-width: 575px) {
+    .box {
+      padding: 12px;
+    }
+    .table {
+      font-size: 13px;
+    }
+  }
+}
+
+app-master-page {
+  --border-color: #e2e8f1;
+  --main-text-color: #101c35;
+  --text-muted: #66748c;
+  .badge-primary .symbol,
+  .btn-primary .symbol {
+    color: inherit;
+  }
+  main {
+    overflow: clip;
+  }
+}
+
+/* OP_CAT localized navigation and bidirectional values */
+html[dir='rtl'] {
+  :is(pre, code, .txid, .hash, .amount, .address-text, .lang-code, input[type='number']) {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+  .shell-head .lang, .shell-head .languages { letter-spacing: normal; }
+
+  // The skyline has a fixed illustration on the right. Keep the wordmark
+  // on the left and use native reading order inside the Arabic controls.
+  app-explorer .sky .hero,
+  app-explorer .sky .lookup { direction: ltr; }
+  app-explorer .sky .lookup > :not(h1),
+  app-explorer .sky .lookup h1 span:not(.brand) {
+    direction: rtl;
+    letter-spacing: normal;
+  }
+}

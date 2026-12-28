@@ -1,3 +1,5 @@
+import { matchesTransaction } from '@app/shared/transaction-source';
+import { blockRecords } from '@app/shared/block-records';
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import {
@@ -7,6 +9,8 @@ import {
   filter,
   forkJoin,
   from,
+  last,
+  map,
   of,
   shareReplay,
   switchMap,
@@ -132,7 +136,10 @@ export class ElectrsApiService {
     return this.httpClient.get<Transaction>(
       this.apiBaseUrl + this.apiBasePath + '/api/tx/' + txId
     ).pipe(
-      switchMap(tx => this.catService.addCatInfoToTx(tx))
+      switchMap(tx => {
+        if (!matchesTransaction(tx, txId)) { throw new Error('Unexpected transaction ID'); }
+        return this.catService.addCatInfoToTx(tx);
+      })
     );
   }
 
@@ -168,10 +175,14 @@ export class ElectrsApiService {
     );
   }
 
-  getBlockTransactions$(
-    hash: string,
-    index: number = 0
-  ): Observable<Transaction[]> {
+  getBlockTransactions$(hash: string, index = 0): Observable<Transaction[]> {
+    return this.getBlockRecords$(hash, index).pipe(
+      switchMap(txs => txs.length ? this.catService.labelTransactions(txs).pipe(last(), map(() => txs)) : of([]))
+    );
+  }
+
+  // The records tab checks block membership before it requests optional token labels.
+  getBlockRecords$(hash: string, index = 0): Observable<Transaction[]> {
     return this.httpClient.get<Transaction[]>(
       this.apiBaseUrl +
         this.apiBasePath +
@@ -179,9 +190,7 @@ export class ElectrsApiService {
         hash +
         '/txs/' +
         index
-    ).pipe(
-      switchMap(txs => txs.length > 0 ? forkJoin(txs.map(tx => this.catService.addCatInfoToTx(tx))) : of([]))
-    );
+    ).pipe(map(blockRecords));
   }
 
   getBlockHashFromHeight$(height: number): Observable<string> {
@@ -238,18 +247,16 @@ export class ElectrsApiService {
     );
   }
 
-  getAddressTransactions$(
-    address: string,
-    txid?: string
-  ): Observable<Transaction[]> {
-    let params = new HttpParams();
-    if (txid) {
-      params = params.append('after_txid', txid);
-    }
+  // Address pages can render the native amounts before the token index replies.
+  getRawAddressHistory$(kind: 'address' | 'scripthash', owner: string, after?: string): Observable<Transaction[]> {
+    const params = after ? new HttpParams().set('after_txid', after) : new HttpParams();
     return this.httpClient.get<Transaction[]>(
-      this.apiBaseUrl + this.apiBasePath + '/api/address/' + address + '/txs',
-      { params }
-    ).pipe(
+      this.apiBaseUrl + this.apiBasePath + '/api/' + kind + '/' + owner + '/txs', { params }
+    );
+  }
+
+  getAddressTransactions$(address: string, txid?: string): Observable<Transaction[]> {
+    return this.getRawAddressHistory$('address', address, txid).pipe(
       switchMap(txs => txs.length > 0 ? forkJoin(txs.map(tx => this.catService.addCatInfoToTx(tx))) : of([]))
     );
   }
@@ -271,11 +278,12 @@ export class ElectrsApiService {
     );
   }
 
+  getRawTxsByIds$(txids: string[]): Observable<Transaction[]> {
+    return this.httpClient.post<Transaction[]>(this.apiBaseUrl + this.apiBasePath + '/api/v1/txs/bulk', txids);
+  }
+
   getTxsByIds$(txids: string[]): Observable<Transaction[]> {
-    return this.httpClient.post<Transaction[]>(
-      this.apiBaseUrl + this.apiBasePath + '/api/v1/txs/bulk',
-      txids
-    ).pipe(
+    return this.getRawTxsByIds$(txids).pipe(
       switchMap(txs => txs.length > 0 ? forkJoin(txs.map(tx => this.catService.addCatInfoToTx(tx))) : of([]))
     );
   }
@@ -336,25 +344,12 @@ export class ElectrsApiService {
     );
   }
 
-  getScriptHashTransactions(
-    scriptHash: string,
-    txid?: string
-  ): Observable<Transaction[]> {
-    let params = new HttpParams();
-    if (txid) {
-      params = params.append('after_txid', txid);
-    }
-    return this.httpClient.get<Transaction[]>(
-      this.apiBaseUrl +
-        this.apiBasePath +
-        '/api/scripthash/' +
-        scriptHash +
-        '/txs',
-      { params }
-    ).pipe(
+  getScriptHashTransactions(scriptHash: string, txid?: string): Observable<Transaction[]> {
+    return this.getRawAddressHistory$('scripthash', scriptHash, txid).pipe(
       switchMap(txs => txs.length > 0 ? forkJoin(txs.map(tx => this.catService.addCatInfoToTx(tx))) : of([]))
     );
   }
+
   getScriptHashesTransactions$(
     scripts: string[],
     txid?: string

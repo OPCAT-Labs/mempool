@@ -1,0 +1,505 @@
+<section class="trace box">
+  <nav class="trace-nav">
+    <span i18n="@@wave.block.tracing">Viewing transaction</span>
+    <a class="trace-current" [routerLink]="['/tx' | relativeUrl, tx.txid]" [title]="tx.txid">{{ tx.txid | shortenString : 20 }}</a>
+    @if (tx.status?.block_height != null) { <span>#{{ tx.status.block_height }}</span> }
+    @if (active; as current) {
+      <span class="trace-share">
+        <a #link class="trace-link" [routerLink]="['/tx' | relativeUrl, tx.txid]" fragment="flow"
+          [queryParams]="{ showFlow: true, trace: (filter === 'matching' ? 'ledger-' : '') + (current.input ? 'vin-' : 'vout-') + current.index }" i18n="@@wave.block.share">Link to selection</a>
+        <app-clipboard class="trace-copy" [text]="link.href"></app-clipboard>
+      </span>
+    }
+    @if (future) {
+      <button type="button" class="future-path" (click)="restore()" i18n="@@orbit.block.restore">Restore full path</button>
+    }
+    @if (history.length) {
+      <button type="button" class="trace-reset" (click)="reset()" i18n="@@wave.block.origin">Back to start</button>
+    }
+  </nav>
+  @if (history.length) {
+    <div class="edge-action route-head">
+      <span i18n="@@pulse.block.path">Recent steps</span> <b class="route-length">{{ history.length }} / 12</b>
+      <span class="life-distinct"><span i18n="@@orbit.block.distinct">Unique outputs</span> · {{ distinct }}</span>
+      <span class="life-fees"><span i18n="@@orbit.block.fees">Fees across unique transactions</span> · {{ (routeFees | number) ?? '—' }} sat</span>
+      <button type="button" class="export-path" (click)="exportRoute()" i18n="@@pulse.block.pathCSV">Export steps · CSV</button>
+    </div>
+    <div class="life-chart">
+      <div class="life-scale">
+        <span i18n="@@orbit.block.lifetime">UTXO lifetime</span>
+        <span class="life-axis"><span>#{{ low }}</span><span *ngIf="high !== low">#{{ high }}</span></span>
+        <span i18n="@@orbit.block.blocks">Blocks</span>
+        <span i18n="@@orbit.block.seconds">Block time Δ</span>
+      </div>
+      @for (link of lives; track $index) {
+        <button type="button" class="life-scale life-row" [attr.aria-pressed]="$index === lifeIndex" (click)="lifeIndex = $index">
+          <span>{{ $index + 1 }} · {{ link.out }} → {{ link.vin }}
+            @if (link.repeat) { <b class="revisit">↩ {{ link.repeat }}</b> }
+          </span>
+          <span class="life-track">
+            @if (link.gap !== null) { <i [style.left.%]="link.x" [style.width.%]="link.width"></i> }
+          </span>
+          <b class="life-span">{{ link.gap ?? '—' }}</b>
+          <span class="life-age">{{ link.seconds === null ? '—' : link.seconds + ' s' }}</span>
+        </button>
+      }
+      @if (lives[lifeIndex]; as life) {
+        <div class="life-pair">
+          <a class="life-from" [routerLink]="['/tx' | relativeUrl, life.parent.txid]" fragment="flow"
+            [queryParams]="{showFlow:true,trace:'vout-' + life.out}">{{ life.parent.txid | shortenString:14 }} · vout:{{ life.out }}</a>
+          <b class="life-value">{{ life.parent.vout[life.out].value | number }} sat</b>
+          <a class="life-to" [routerLink]="['/tx' | relativeUrl, life.child.txid]" fragment="flow"
+            [queryParams]="{showFlow:true,trace:'vin-' + life.vin}">{{ life.child.txid | shortenString:14 }} · vin:{{ life.vin }}</a>
+        </div>
+        <div class="life-pair">
+          @for (node of [life.parent, life.child]; track $index) {
+            <span>
+              @if (node.status?.block_hash) {
+                <a class="life-height" [routerLink]="['/block' | relativeUrl, node.status.block_hash]">#{{ node.status.block_height }}</a>
+                @if (hasTime(node.status.block_time)) {
+                  <span class="life-time">{{ node.status.block_time * 1000 | date:'yyyy-MM-dd HH:mm:ss':'UTC' }} UTC</span>
+                }
+              } @else { — }
+            </span>
+          }
+        </div>
+      }
+    </div>
+    <div class="trace-history">
+      @for (entry of history; track $index) {
+        <button type="button" class="crumb" (click)="rewind($index)" [title]="entry.tx.txid">
+          <span class="step-heights">
+            #{{ entry.tx.status?.block_height ?? '—' }} → #{{ (history[$index + 1]?.tx ?? tx).status?.block_height ?? '—' }}
+          </span>
+          {{ entry.tx.txid | shortenString : 12 }} {{ entry.port.input ? '←' : '→' }} #{{ entry.port.index }}
+        </button>
+      }
+    </div>
+  }
+  @if (groups.length) {
+    <details class="script-matrix" [open]="initial.startsWith('ledger')">
+      <summary><span i18n="@@orbit.block.matrix">Scripts in this transaction</span> · {{ groups.length }}</summary>
+      <div class="edge-action">
+        @if (coinbase) {
+          <span class="reward-note" i18n="@@opcat.systemInputNote">System record #0 does not spend a previous output. No transaction fee applies.</span>
+        } @else {
+        <span class="check-full"><span i18n="@@trace600.whole">Whole transaction · net</span> <b>{{ (fullNet | number) ?? '—' }} sat</b></span>
+        @if (fullNet !== null && reportedFee !== null && fullNet === -reportedFee) {
+          <span class="fee-ok"><span i18n="@@trace600.ok">Fee matches</span> · {{ reportedFee | number }} sat</span>
+        } @else if (fullNet !== null && reportedFee !== null) {
+          <span class="fee-mismatch text-warning" role="status"><span i18n="@@trace600.different">Fee mismatch · reported</span> {{ reportedFee | number }} sat</span>
+        } @else {
+          <span class="incomplete-check text-warning">
+            <span i18n="@@trace600.incomplete">Unable to check fee · usable inputs and outputs</span> {{ covered }} / {{ tx.vin.length + tx.vout.length }}
+          </span>
+        }
+        }
+        <select class="group-scope" #scope [value]="groupScope" (change)="filterGroups(scope.value)"
+          i18n-aria-label="@@trace600.scope" aria-label="Scripts to display">
+          <option value="all" i18n="@@trace600.all">All scripts</option>
+          <option value="both" i18n="@@trace600.both">Both sides</option>
+          <option value="inputs" i18n="@@trace600.onlyIn">Inputs only</option>
+          <option value="outputs" i18n="@@trace600.onlyOut">Outputs only</option>
+          <option value="contracts" i18n="@@wave.block.contracts">Contracts</option>
+        </select>
+        <button type="button" class="export-groups" (click)="exportGroups()" [disabled]="!visibleGroups.length" i18n="@@polish14.tx.selectedCsv">Export visible scripts · CSV</button>
+      </div>
+      <div class="sheet-head">
+        <span i18n="@@trace600.script">Locking script</span>
+        <span>
+          @if (metric === 'data') { <span i18n="@@trace600.size">Data in → out (B)</span> }
+          @else { <span i18n="@@trace600.legs">Inputs → outputs</span> }
+        </span>
+        <span i18n="@@trace600.in">In (sat)</span>
+        <span i18n="@@trace600.out">Out (sat)</span>
+        <button type="button" class="sheet-sort" [attr.aria-pressed]="byMagnitude" (click)="byMagnitude = !byMagnitude; filterGroups(groupScope)"
+          aria-label="Largest absolute net change first" i18n-aria-label="@@trace600.sort" title="Largest absolute net change first" i18n-title="@@trace600.sort">
+          <span i18n="@@trace600.net">Net (sat)</span> {{ byMagnitude ? '↓' : '↕' }}
+        </button>
+      </div>
+      <div class="script-grid">
+        @for (row of visibleGroups; track row.key) {
+          <button type="button" class="script-row" (click)="isolate(row)"
+            [attr.aria-pressed]="filter === 'matching' && scriptKey(active?.output) === row.key" [class.contract-row]="row.type === 'contract'">
+            <span class="script-tag" [title]="row.label">{{ row.label | shortenString : 16 }}
+              <small class="script-info">
+                <span class="script-type">{{ row.type || '—' }}</span>
+                @if (row.sides[0].length && row.sides[1].length) {
+                  <span class="script-both" i18n="@@trace600.both">Both sides</span>
+                }
+              </small>
+            </span>
+            <span class="mirror" aria-hidden="true">
+              @for (side of row.sides; track $index) {
+                <span><i [style.width.%]="metric === 'data' ? 100 * (row.sizes[$index] ?? 0) / sizePeak : 100 * side.length / groupPeak"></i></span>
+              }
+            </span>
+            @if (metric === 'data') {
+              <span class="group-data">{{ (row.sizes[0] | number) ?? '—' }} → {{ (row.sizes[1] | number) ?? '—' }} B</span>
+            } @else {
+              <span class="group-counts">{{ row.sides[0].length }} → {{ row.sides[1].length }}</span>
+            }
+            <span class="group-in">{{ (row.amounts[0] | number) ?? '—' }}</span>
+            <span class="group-out">{{ (row.amounts[1] | number) ?? '—' }}</span>
+            <b class="group-balance">{{ (row.net | number) ?? '—' }} sat</b>
+          </button>
+        } @empty {
+          <div class="no-groups" role="status" i18n="@@trace600.empty">No scripts in this category.</div>
+        }
+      </div>
+      @if (groupScope !== 'all' && visibleGroups.length) {
+        <div class="subset-total" role="status">
+          <span i18n="@@trace600.subset">Filtered net</span> · {{ visibleGroups.length }} / {{ groups.length }}
+          <b>{{ (subsetNet | number) ?? '—' }} sat</b>
+        </div>
+      }
+      @if (filter === 'matching' && token) {
+        <div class="sheet-token">
+          <span>CAT20 · <span i18n="@@pulse.block.decoded">Decoded in this transaction</span></span>
+          <a [routerLink]="['/cat20' | relativeUrl, token.id]" [title]="token.id">{{ token.label }} · {{ token.id | shortenString : 14 }}</a>
+          <span dir="ltr"><b>{{ decodedTotal[0] }}</b> → <b>{{ decodedTotal[1] }}</b></span>
+          @if (rawUnits) { <span i18n="@@pulse.block.units">Base units</span> }
+        </div>
+      }
+      @if (bothCount) {
+        <p class="reuse-hint" i18n="@@trace600.hint">Matching scripts do not establish ownership or identify change.</p>
+      }
+    </details>
+  }
+  <div class="trace-totals">
+    <b>{{ (totals[0] | number) ?? '—' }} sat</b>
+    @if (totals[0] !== null && totals[1] !== null) {
+      @if (!coinbase && filter === 'all' && !query && reportedFee !== null && totals[0] - totals[1] === reportedFee) {
+        <span class="trace-fee"><span i18n="@@pulse.block.fee">Fee</span> · {{ reportedFee | number }} sat</span>
+      } @else {
+        <span class="trace-gap"><span i18n="@@pulse.block.gap">Visible net</span> · {{ totals[1] - totals[0] | number }} sat</span>
+      }
+    } @else { <span i18n="@@pulse.block.visible">Visible totals</span> }
+    <b>{{ (totals[1] | number) ?? '—' }} sat</b>
+  </div>
+  <div class="trace-head" aria-live="polite" aria-atomic="true">
+    <span><span i18n="@@wave.block.inputs">Inputs</span> · {{ sides[0].length }}</span>
+    <span><span i18n="@@wave.block.outputs">Outputs</span> · {{ sides[1].length }}</span>
+  </div>
+  <div class="legend">
+    <select class="endpoint-filter" #type [value]="filter" (change)="filterPorts(type.value)"
+      i18n-aria-label="@@wave.block.type" aria-label="Output type">
+      <option *ngIf="filter === 'matching'" value="matching" selected i18n="@@wave.block.match">Same script</option>
+      @for (item of spendCounts; track item.state) {
+        @if (filter === item.state) {
+          <option [value]="item.state" selected>{{ spendLabels[item.state] }}</option>
+        }
+      }
+      <option value="all" i18n="@@wave.block.all">All UTXOs</option>
+      <option value="contracts" i18n="@@wave.block.contracts">Contracts</option>
+      <option value="payments" i18n="@@wave.block.payments">Other addresses</option>
+      <option value="data" i18n="@@wave.block.withData">With data</option>
+    </select>
+    <select #scaleSelect class="scale-mode" [value]="metric" (change)="scale(scaleSelect.value)"
+      i18n-aria-label="@@wave.block.scale" aria-label="Scale">
+      <option value="sats" i18n="@@wave.block.amount">Amount · sat</option>
+      <option value="data" i18n="@@wave.block.data">Attached data · B</option>
+    </select>
+    <button type="button" class="port-order" [attr.aria-pressed]="ranked" (click)="order()">
+      @if (ranked) { <span i18n="@@pulse.block.index">Restore order</span> }
+      @else { <span i18n="@@pulse.block.sort">Largest first</span> }
+    </button>
+    <input class="find-port" type="search" #needle [value]="query" (input)="find(needle.value)" maxlength="1024"
+      (keydown)="focusResult($event, map)" autocapitalize="off" spellcheck="false"
+      placeholder="vin:0, address, txid, token ID or script:…" i18n-placeholder="@@polish14.tx.hint"
+      aria-label="Find UTXOs" i18n-aria-label="@@wave.block.find">
+    <button type="button" class="export-ports" [disabled]="!active" (click)="exportPorts()" i18n="@@pulse.block.csv">Export visible · CSV</button>
+    <div class="spend-counts" role="group" aria-label="All outputs" i18n-aria-label="@@trace600.outputs">
+      @if (loading) {
+        <span role="status" i18n="@@wave.block.loading">Checking spend status…</span>
+      }
+      @for (item of spendCounts; track item.state) {
+        <button type="button" class="state-key" [attr.data-state]="item.state" [attr.aria-pressed]="filter === item.state"
+          (click)="filterPorts(filter === item.state ? 'all' : item.state)">
+          {{ spendLabels[item.state] }} <b>{{ item.count | number }}</b>
+        </button>
+      }
+    </div>
+  </div>
+  @if (!active) {
+    <div class="no-ports" role="status">
+      <span i18n="@@wave.block.noMatch">No UTXOs match this filter.</span>
+      @if (query || filter !== 'all') {
+        <button type="button" class="reset-ports" (click)="find(''); needle.focus()" i18n="@@polish14.tx.reset">Clear filters</button>
+      }
+    </div>
+  }
+  @if (!coinbase && tx.vin.length > 1 && tx.vout.length > 1) {
+    <p class="trace-boundary" i18n="@@trace600.boundary">Lines show transaction inputs and outputs. They cannot link an input to a specific output.</p>
+  }
+  <div class="map-scroll" [hidden]="!active">
+    <div #map class="wire-map" [style.height.px]="height">
+      @for (side of sides; track $index) {
+        <div class="endpoints">
+          @for (port of side; track port.index) {
+            <button class="port" [style.height.px]="rowHeight - 8" type="button" (keydown)="move($event, port, map)" [class.vin]="port.input" [class.vout]="!port.input"
+              [title]="port.input || loading ? '' : spendLabels[spendState(port.index)]"
+              [class.spent]="!port.input && (spendState(port.index) === 'spent' || spendState(port.index) === 'linked')"
+              [class.spending]="!port.input && spendState(port.index) === 'pending'"
+              [class.available]="!port.input && spendState(port.index) === 'unspent'"
+              [attr.aria-description]="port.input ? inputLabel : outputLabel + ' · ' + spendLabels[spendState(port.index)]"
+              [attr.data-index]="port.index" [attr.aria-pressed]="port === active" (click)="select(port)">
+              <b>#{{ port.index }}</b>
+              <span>{{ port.coinbase ? systemLabel : (port.output?.scriptpubkey_type || '—') }}</span>
+              @if (port.coinbase) { <strong i18n="@@opcat.noPrevout">No previous output</strong> }
+              @else { <strong>{{ (reading(port) | number) ?? '—' }} {{ metric === 'data' ? 'B' : 'sat' }}</strong> }
+              <i class="level" [style.width.%]="100 * magnitude(port) / peak"></i>
+            </button>
+          }
+        </div>
+      }
+      <div class="bus" aria-hidden="true">
+        <svg [attr.viewBox]="'0 0 100 ' + height" preserveAspectRatio="none">
+          @for (side of sides; track $index) {
+            @for (port of side; track port.index; let i = $index) {
+              <path [attr.d]="line(port.input, i, side.length)" [class.chosen]="active === port"/>
+            }
+          }
+        </svg>
+        <b>TX</b>
+      </div>
+    </div>
+  </div>
+  @if (active; as point) {
+    <div class="port-detail" aria-live="polite">
+      <div class="selection">
+        @if (point.input) { <span i18n="@@wave.block.input">Input</span> }
+        @else { <span i18n="@@wave.block.output">Output</span> }
+        <b>#{{ point.index }}</b> · {{ point.output?.scriptpubkey_type || (point.coinbase ? systemLabel : '—') }}
+        @if (point.coinbase) { <strong i18n="@@opcat.noPrevout">No previous output</strong> }
+        @else { <strong>{{ (validSat(point.output?.value) | number) ?? '—' }} sat</strong> }
+      </div>
+      @if (point.output?.scriptpubkey_address; as target) {
+        <a class="port-id" [routerLink]="[ (point.output.scriptpubkey_type === 'contract' ? '/contract' : '/address') | relativeUrl, target]">{{ target }}</a>
+      } @else if (!point.coinbase) {
+        <code>{{ point.output?.scriptpubkey }}</code>
+      }
+      @if (outpoint(point); as ref) {
+        <div class="trace-ref">
+          <span i18n="@@trace600.ref">Outpoint</span>
+          <app-clipboard [text]="ref"></app-clipboard>
+          <code dir="ltr">{{ ref }}</code>
+          @if (point.input) {
+            <a class="related-port" [routerLink]="['/tx' | relativeUrl, tx.vin[point.index].txid]" fragment="flow"
+              [queryParams]="{showFlow:true, trace:'vout-' + tx.vin[point.index].vout}" i18n="@@trace600.source">Open source output ↗</a>
+          } @else if (spends[point.index]?.spent) {
+            <a class="related-port" [routerLink]="['/tx' | relativeUrl, spends[point.index].txid]" fragment="flow"
+              [queryParams]="{showFlow:true, trace:'vin-' + spends[point.index].vin}" i18n="@@trace600.target">Open spending input ↗</a>
+          }
+        </div>
+      }
+      @if (token) {
+        <div class="edge-action token-port">
+          <button class="raw-token" type="button" [attr.aria-pressed]="rawUnits" (click)="toggleUnits()">
+            <span i18n="@@pulse.block.units">Base units</span> · 10<sup>−{{ point.output.catInfo.tokenInfo.info.decimals }}</sup>
+          </button>
+          CAT20 · <strong>{{ token.amount }}</strong>
+          @if (rawUnits) { <span i18n="@@pulse.block.units">Base units</span> }
+          <a [routerLink]="['/cat20' | relativeUrl, token.id]" [title]="token.id">{{ token.label }} · {{ token.id | shortenString : 14 }}</a>
+        </div>
+        <div class="edge-action decoded-total">
+          <span i18n="@@pulse.block.decoded">Decoded in this transaction</span>
+          <b>{{ decodedTotal[0] }}</b> → <b>{{ decodedTotal[1] }}</b>
+          @if (rawUnits) { <span i18n="@@pulse.block.units">Base units</span> } @else { {{ token.label }} }
+        </div>
+        <div class="edge-action asset-legs">
+          @for (side of assetPorts; track $index) {
+            @for (leg of side; track leg.index) {
+              <button type="button" class="asset-leg" [attr.aria-pressed]="active === leg"
+                (click)="assetJump(leg)">{{ leg.input ? 'vin' : 'vout' }}:{{ leg.index }} · {{ amountAt(leg) }}</button>
+            }
+          }
+        </div>
+        @if (token.owner | catOwnerAddress; as owner) {
+          <div class="edge-action token-owner">
+            <span i18n="@@wave.block.owner">Token owner</span>
+            @if (ownerPath(owner); as route) {
+              <a [routerLink]="[route | relativeUrl, owner]" [queryParams]="{balance:'cat20'}">{{ owner }}</a>
+            } @else { <code>{{ owner }}</code> }
+          </div>
+        }
+      }
+      @if (states.length > 1) {
+        <section class="route-states">
+          <span i18n="@@orbit.block.snapshots">Matching script outputs in visited transactions</span>
+          <div class="state-rail">
+            @for (state of states; track $index) {
+              <a class="state-output" [class.chosen]="compareOpen && comparingStates && ($index === leftState || $index === rightState)" [routerLink]="['/tx' | relativeUrl, state.tx.txid]" fragment="flow"
+                [queryParams]="{showFlow:true, trace:'vout-' + state.index}" [title]="state.tx.txid">
+                <b class="state-height">#{{ state.tx.status?.block_height ?? '—' }}</b>
+                <span class="state-size">{{ state.bytes.length / 2 }} B</span>
+                <span>{{ state.tx.txid.slice(0, 8) }}:{{ state.index }}</span>
+              </a>
+            }
+          </div>
+          <div class="edge-action">
+            <button class="compare-states" type="button" [attr.aria-expanded]="compareOpen && comparingStates"
+              (click)="compareOpen && comparingStates ? compareOpen = false : compareStates(0, states.length - 1)"
+              i18n="@@orbit.block.compare">Compare path outputs</button>
+            <small i18n="@@orbit.block.scriptHint">Matching scripts alone do not prove a state transition.</small>
+          </div>
+        </section>
+      }
+      @if (scriptKey(point.output)) {
+        <div class="edge-action">
+          <button type="button" class="match-port" [attr.aria-pressed]="filter === 'matching'"
+            (click)="filterPorts(filter === 'matching' ? 'all' : 'matching')">
+            @if (filter === 'matching') { <span i18n="@@wave.block.restore">Show all UTXOs</span> }
+            @else { <span i18n="@@wave.block.match">Same script</span> }
+          </button>
+          @if (peers.length) {
+            <button class="compare-bytes" type="button" [attr.aria-expanded]="compareOpen && !comparingStates"
+              (click)="compareOpen && !comparingStates ? compareOpen = false : compare(0)" i18n="@@wave.block.compare">Compare bytes</button>
+          }
+          @if (filter === 'matching') {
+            <span i18n="@@wave.block.delta">Script balance change</span>
+            <span><strong class="matched-net">{{ (scriptDelta | number) ?? '—' }}</strong> sat</span>
+          }
+        </div>
+      }
+      @if (compareOpen) {
+        <div class="comparison">
+          <div class="edge-action">
+            @if (comparingStates) {
+              <select #left class="state-left" (change)="compareStates(+left.value, rightState)"
+                aria-label="First output" i18n-aria-label="@@orbit.block.left">
+                @for (state of states; track $index) {
+                  <option [selected]="$index === leftState" [value]="$index" [disabled]="$index === rightState">
+                    #{{ state.tx.status?.block_height ?? '—' }} · {{ state.tx.txid.slice(0, 10) }}:{{ state.index }}
+                  </option>
+                }
+              </select>
+              <select #right class="state-right" (change)="compareStates(leftState, +right.value)"
+                aria-label="Second output" i18n-aria-label="@@orbit.block.right">
+                @for (state of states; track $index) {
+                  <option [selected]="$index === rightState" [value]="$index" [disabled]="$index === leftState">
+                    #{{ state.tx.status?.block_height ?? '—' }} · {{ state.tx.txid.slice(0, 10) }}:{{ state.index }}
+                  </option>
+                }
+              </select>
+              <b class="state-range">#{{ states[leftState].tx.status?.block_height ?? '—' }}:{{ states[leftState].index }} → #{{ states[rightState].tx.status?.block_height ?? '—' }}:{{ states[rightState].index }}</b>
+            } @else {
+            <span i18n="@@wave.block.compareWith">Compare with</span>
+            <select class="peer" #peer (change)="compare(+peer.value)" aria-label="Comparison endpoint" i18n-aria-label="@@wave.block.peer">
+              @for (item of peers; track item.index; let i = $index) {
+                <option [value]="i">{{ item.input ? 'vin' : 'vout' }} #{{ item.index }}</option>
+              }
+            </select>
+            }
+            <b class="lengths">{{ before.length / 2 }} B → {{ after.length / 2 }} B</b>
+          </div>
+          <div class="edge-action change-count">
+            <span i18n="@@pulse.block.deltas">Changed bytes</span> <b>{{ deltas }} / {{ byteLength }}</b>
+            <button class="only-change" type="button" [attr.aria-pressed]="onlyChanges" (click)="toggleChanges()">
+              @if (onlyChanges) { <span i18n="@@pulse.block.showPage">Show full page</span> }
+              @else { <span i18n="@@pulse.block.changedPage">Page changes only</span> }
+            </button>
+          </div>
+          @if (runs.length) {
+            <div class="edge-action run-list">
+              @if (comparingStates) {
+                <button class="export-states" type="button" (click)="exportStates()" i18n="@@orbit.block.exportStates">Export changes · CSV</button>
+              }
+              <span class="run-count"><span i18n="@@orbit.block.runs">Changed ranges</span> · {{ runs.length }}</span>
+              @if (runs.length > 12) {
+                <button type="button" [disabled]="!runPage" (click)="runPage = runPage - 12" i18n="@@orbit.block.prevRanges">Earlier ranges</button>
+                <button type="button" [disabled]="runPage + 12 >= runs.length" (click)="runPage = runPage + 12" i18n="@@orbit.block.nextRanges">Later ranges</button>
+              }
+              @for (run of runs.slice(runPage, runPage + 12); track run.first) {
+                <button type="button" class="run-span" [attr.aria-pressed]="start + cursor >= run.first && start + cursor <= run.last"
+                  (click)="locateByte(run.first)">#{{ run.first }}{{ run.first === run.last ? '' : '–' + run.last }}</button>
+              }
+            </div>
+          }
+          <div class="change-strip">
+            @for (bin of segments; track bin.start) {
+              <button type="button" [attr.aria-label]="'#' + bin.start + '–' + (bin.end - 1) + ' · Δ ' + bin.changes"
+                (click)="locateByte(bin.start)" [class.current]="start + cursor >= bin.start && start + cursor < bin.end">
+                <i [style.height.%]="100 * bin.changes / (bin.end - bin.start)"></i>
+              </button>
+            }
+          </div>
+          @if (byteLength > 256) {
+            <div class="edge-action byte-range">
+              <button type="button" [disabled]="start === 0" (click)="sliceBytes(start - 256)" i18n="@@pulse.block.previous">Previous page</button>
+              <b>#{{ start }} – #{{ start + bytePairs.length - 1 }} / {{ byteLength }} B</b>
+              <button class="next-slice" type="button" [disabled]="start + 256 >= byteLength" (click)="sliceBytes(start + 256)" i18n="@@pulse.block.next">Next page</button>
+            </div>
+          }
+          @if (onlyChanges && firstChange < 0) {
+            <p class="empty-diff" role="status" i18n="@@polish14.tx.noDelta">No changes on this page</p>
+          }
+          <div class="byte-view" #view [hidden]="onlyChanges && firstChange < 0">
+            @for (pair of bytePairs; track $index) {
+              <button class="pair" [hidden]="onlyChanges && pair.left === pair.right" type="button" [attr.aria-pressed]="cursor === $index" (click)="cursor = $index" [class.diff]="pair.left !== pair.right" [title]="'#' + (start + $index)">
+                <span>{{ pair.left }}</span> <span>{{ pair.right }}</span>
+              </button>
+            }
+          </div>
+          @if (bytePairs[cursor]; as selected) {
+            <div class="offset-read" aria-live="polite">
+              <button type="button" class="prev-change" [disabled]="!deltas" (click)="seek(-1, view)" i18n-aria-label="@@pulse.block.prevChange" aria-label="Previous change">← Δ</button>
+              @if (!onlyChanges || firstChange >= 0) {
+              <span>#{{ start + cursor }}</span> <b>{{ selected.left }} → {{ selected.right }}</b>
+              <span>{{ decimal(selected.left) }} → {{ decimal(selected.right) }}</span>
+              }
+              <button type="button" class="next-change" [disabled]="!deltas" (click)="seek(1, view)" i18n-aria-label="@@pulse.block.nextChange" aria-label="Next change">Δ →</button>
+            </div>
+          }
+          @if (comparingStates) {
+            <small i18n="@@orbit.block.outputs">First selection above, second below. Offsets start at zero.</small>
+          } @else {
+            <small i18n="@@pulse.block.bytes">Input above, output below. Offsets start at zero.</small>
+          }
+        </div>
+      }
+      @if (!point.input && spendState(point.index) === 'op_return') {
+        <div class="edge-action" i18n="@@opcat.returnOutput">OP_RETURN data output · spend status does not apply.</div>
+      } @else if (!point.input) {
+        <div class="edge-action">
+          @if (loading && !spends[point.index]) { <span i18n="@@wave.block.loading">Checking spend status…</span> }
+          @else if (spends[point.index]?.spent) {
+            @if (spendState(point.index) === 'pending') {
+              <span class="pending-spend" i18n="@@trace600.pending">Spend pending</span>
+            } @else { <span i18n="@@wave.block.spentBy">Spent by</span> }
+            <a class="spent-tx" [routerLink]="['/tx' | relativeUrl, spends[point.index].txid]"
+              [fragment]="'vin=' + spends[point.index].vin">{{ spends[point.index].txid | shortenString : 20 }}:{{ spends[point.index].vin }}</a>
+            <button type="button" class="follow-down" [disabled]="following" (click)="follow(point)" i18n="@@wave.block.down">Trace downstream →</button>
+          } @else if (spendState(point.index) === 'unspent') {
+            <span class="text-success" i18n="@@wave.block.unspent">Unspent</span>
+          } @else { <span class="unknown-spend" i18n="@@wave.block.unknown">Spend status unavailable</span> }
+          <button class="retry-spend" type="button" [disabled]="loading" (click)="loadSpends()" i18n="@@wave.block.refresh">Refresh status</button>
+        </div>
+      }
+      @if (!point.input && tx.status?.confirmed && spendState(point.index) === 'spent' &&
+        spends[point.index].status.block_height >= tx.status.block_height) {
+        <div class="edge-action lifespan">
+          <span i18n="@@wave.block.lifespan">Spent at block</span>
+          <a [routerLink]="['/block' | relativeUrl, spends[point.index].status.block_height]">#{{ spends[point.index].status.block_height }}</a>
+          <span i18n="@@wave.block.distance">Height difference</span>
+          <b>{{ spends[point.index].status.block_height - tx.status.block_height | number }}</b>
+        </div>
+      }
+      @if (point.input && !point.coinbase && outpoint(point)) {
+        <div class="edge-action">
+          <span i18n="@@wave.block.prev">Previous output</span>
+          <a class="source-tx" [routerLink]="['/tx' | relativeUrl, tx.vin[point.index].txid]"
+            [fragment]="'vout=' + tx.vin[point.index].vout">
+            {{ tx.vin[point.index].txid | shortenString : 20 }}:{{ tx.vin[point.index].vout }}
+          </a>
+          <button type="button" class="follow-up" [disabled]="following" (click)="follow(point)" i18n="@@wave.block.up">← Trace upstream</button>
+        </div>
+      }
+      @if (following) { <span role="status" i18n="@@wave.block.following">Loading linked transaction…</span> }
+      @if (conflict) {
+        <span role="alert" class="hop-conflict" i18n="@@orbit.block.conflict">Output details disagree. The path is unchanged. Retry this step.</span>
+      }
+      @if (unavailable) { <span role="alert" i18n="@@wave.block.hopFailed">Linked transaction unavailable. Try again.</span> }
+    </div>
+  }
+</section>

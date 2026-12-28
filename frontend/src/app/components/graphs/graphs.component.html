@@ -1,57 +1,55 @@
-<div *ngIf="stateService.env.MINING_DASHBOARD || stateService.env.LIGHTNING || stateService.env.ACCELERATOR" class="mb-3 d-flex menu" [style]="{'flex-wrap': flexWrap ? 'wrap' : ''}">
-
-  <a routerLinkActive="active" class="btn btn-primary w-33"
-    [routerLink]="['/graphs/mempool' | relativeUrl]">Mempool</a>
-
-  <div ngbDropdown class="w-33" *ngIf="stateService.env.MINING_DASHBOARD">
-    <button class="btn btn-primary w-100" id="dropdownBasic1" ngbDropdownToggle i18n="mining">Mining</button>
-    <div ngbDropdownMenu aria-labelledby="dropdownBasic1">
-      <a class="dropdown-item" routerLinkActive="active" [routerLink]="['/graphs/mining/pools' | relativeUrl]"
-        i18n="mining.pools">Pools Ranking</a>
-      <a class="dropdown-item" routerLinkActive="active" [routerLink]="['/graphs/mining/pools-dominance' | relativeUrl]"
-        i18n="mining.pools-dominance">Pools Dominance</a>
-      <a class="dropdown-item" routerLinkActive="active"
-        [routerLink]="['/graphs/mining/hashrate-difficulty' | relativeUrl]" i18n="mining.hashrate-difficulty">Hashrate & Difficulty</a>
-      <a class="dropdown-item" routerLinkActive="active" [routerLink]="['/graphs/mining/block-fee-rates' | relativeUrl]"
-        i18n="mining.block-fee-rates">Block Fee Rates</a>
-      <a class="dropdown-item" routerLinkActive="active" [routerLink]="['/graphs/mining/block-fees' | relativeUrl]"
-        i18n="mining.block-fees">Block Fees</a>
-      <a class="dropdown-item" routerLinkActive="active" [routerLink]="['/graphs/mining/block-fees-subsidy' | relativeUrl]"
-        i18n="mining.block-fees-subsidy-subsidy">Block Fees Vs Subsidy</a>
-      <a class="dropdown-item" routerLinkActive="active" [routerLink]="['/graphs/mining/block-rewards' | relativeUrl]"
-        i18n="mining.block-rewards">Block Rewards</a>
-      <a class="dropdown-item" routerLinkActive="active"
-        [routerLink]="['/graphs/mining/block-sizes-weights' | relativeUrl]" i18n="mining.block-sizes-weights">Block Sizes</a>
-      <a *ngIf="stateService.env.AUDIT" class="dropdown-item" routerLinkActive="active"
-        [routerLink]="['/graphs/mining/block-health' | relativeUrl]" i18n="mining.blocks-health">Block Health</a>
-    </div>
-  </div>
-
-  <div ngbDropdown class="w-33" *ngIf="stateService.networkSupportsLightning()">
-    <button class="btn btn-primary w-100" id="dropdownBasic1" ngbDropdownToggle i18n="lightning">Lightning</button>
-    <div ngbDropdownMenu aria-labelledby="dropdownBasic1">
-      <a class="dropdown-item" routerLinkActive="active" [routerLink]="['/graphs/lightning/nodes-networks' | relativeUrl]"
-        i18n="lightning.nodes-networks">Lightning Nodes Per Network</a>
-      <a class="dropdown-item" routerLinkActive="active" [routerLink]="['/graphs/lightning/capacity' | relativeUrl]"
-        i18n="lightning.network-capacity">Lightning Network Capacity</a>
-      <a class="dropdown-item" routerLinkActive="active" [routerLink]="['/graphs/lightning/nodes-per-isp' | relativeUrl]"
-        i18n="lightning.nodes-per-isp">Lightning Nodes Per ISP</a>
-      <a class="dropdown-item" routerLinkActive="active" [routerLink]="['/graphs/lightning/nodes-per-country' | relativeUrl]"
-        i18n="lightning.nodes-per-country">Lightning Nodes Per Country</a>
-      <a class="dropdown-item" routerLinkActive="active" [routerLink]="['/graphs/lightning/nodes-map' | relativeUrl]"
-        i18n="lightning.lightning.nodes-heatmap">Lightning Nodes World Map</a>
-      <a class="dropdown-item" routerLinkActive="active" [routerLink]="['/graphs/lightning/nodes-channels-map' | relativeUrl]"
-        i18n="lightning.nodes-channels-world-map">Lightning Nodes Channels World Map</a>
-    </div>
-  </div>
-
-  <div ngbDropdown class="w-33" *ngIf="stateService.env.ACCELERATOR && isMainnet">
-    <button class="btn btn-primary w-100" id="dropdownBasic1" ngbDropdownToggle i18n="accelerator.accelerations">Accelerations</button>
-    <div ngbDropdownMenu aria-labelledby="dropdownBasic1">
-      <a class="dropdown-item" routerLinkActive="active" [routerLink]="['/graphs/acceleration/fees' | relativeUrl]"
-        i18n="accelerator.acceleration-fees">Acceleration Fees</a>
-    </div>
-  </div>
+<nav class="chart-tabs" aria-label="Charts" i18n-aria-label>
+  <a [routerLink]="['/graphs/mempool' | relativeUrl]" routerLinkActive="active" ariaCurrentWhenActive="page">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>
+    <span i18n="@@charts.mempool">Mempool</span>
+  </a>
+  @if (stateService.env.MINING_DASHBOARD) {
+    @if (!stateService.isAnyTestnet()) {
+      <a [routerLink]="['/graphs/mining/block-fee-rates' | relativeUrl]" routerLinkActive="active" ariaCurrentWhenActive="page">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3v4m0 10v4M12 5v8m0 6v2m7-18v2m0 9v6M3 7h4v10H3zM10 13h4v6h-4zM17 5h4v9h-4z"/></svg>
+        <span i18n="@@charts.rates">Fee rates</span>
+      </a>
+      <a [routerLink]="['/graphs/mining/block-fees' | relativeUrl]" routerLinkActive="active" ariaCurrentWhenActive="page">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3.5"/><path d="M4 6v12c0 4.5 16 4.5 16 0V6M4 12c0 4.5 16 4.5 16 0"/></svg>
+        <span i18n="@@charts.fees">Block fees</span>
+      </a>
+    }
+    <a [routerLink]="['/graphs/mining/block-sizes-weights' | relativeUrl]" routerLinkActive="active" ariaCurrentWhenActive="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M7 5l9 5"/></svg>
+      <span i18n="@@charts.size">Block size</span>
+    </a>
+    <a [routerLink]="['/graphs/mining/hashrate-difficulty' | relativeUrl]" routerLinkActive="active" ariaCurrentWhenActive="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 18a10 10 0 1 1 17 0M5 8l2 2m5-5v2m0 8 6-6"/><circle cx="12" cy="15" r="2"/></svg>
+      <span i18n="@@charts.power">Hashrate &amp; difficulty</span>
+    </a>
+    <a [routerLink]="['/graphs/mining/pools' | relativeUrl]" routerLinkActive="active" ariaCurrentWhenActive="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V10h6v10m0 0V4h6v16m0 0v-7h6v7M2 20h20"/></svg>
+      <span i18n="@@charts.ranking">Pool ranking</span>
+    </a>
+    <a [routerLink]="['/graphs/mining/pools-dominance' | relativeUrl]" routerLinkActive="active" ariaCurrentWhenActive="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a9 9 0 1 0 11 11H10zM14 2.5a9 9 0 0 1 7.5 7.5H14z"/></svg>
+      <span i18n="@@charts.share">Pool share</span>
+    </a>
+    @if (stateService.env.AUDIT) {
+      <a routerLinkActive="active" ariaCurrentWhenActive="page" [routerLink]="['/graphs/mining/block-health' | relativeUrl]" i18n="mining.blocks-health">Block Health</a>
+    }
+  }
+</nav>
+@if (stateService.networkSupportsLightning()) {
+  <nav class="chart-tabs secondary" aria-label="Lightning" i18n-aria-label="lightning">
+    <a routerLinkActive="active" ariaCurrentWhenActive="page" [routerLink]="['/graphs/lightning/nodes-networks' | relativeUrl]" i18n="lightning.nodes-networks">Lightning Nodes Per Network</a>
+    <a routerLinkActive="active" ariaCurrentWhenActive="page" [routerLink]="['/graphs/lightning/capacity' | relativeUrl]" i18n="lightning.network-capacity">Lightning Network Capacity</a>
+    <a routerLinkActive="active" ariaCurrentWhenActive="page" [routerLink]="['/graphs/lightning/nodes-per-isp' | relativeUrl]" i18n="lightning.nodes-per-isp">Lightning Nodes Per ISP</a>
+    <a routerLinkActive="active" ariaCurrentWhenActive="page" [routerLink]="['/graphs/lightning/nodes-per-country' | relativeUrl]" i18n="lightning.nodes-per-country">Lightning Nodes Per Country</a>
+    <a routerLinkActive="active" ariaCurrentWhenActive="page" [routerLink]="['/graphs/lightning/nodes-map' | relativeUrl]" i18n="lightning.lightning.nodes-heatmap">Lightning Nodes World Map</a>
+    <a routerLinkActive="active" ariaCurrentWhenActive="page" [routerLink]="['/graphs/lightning/nodes-channels-map' | relativeUrl]" i18n="lightning.nodes-channels-world-map">Lightning Nodes Channels World Map</a>
+  </nav>
+}
+@if (stateService.env.ACCELERATOR && isMainnet) {
+  <nav class="chart-tabs secondary" aria-label="Accelerations" i18n-aria-label="accelerator.accelerations">
+    <a routerLinkActive="active" ariaCurrentWhenActive="page" [routerLink]="['/graphs/acceleration/fees' | relativeUrl]" i18n="accelerator.acceleration-fees">Acceleration Fees</a>
+  </nav>
+}
+<div class="graph-stage">
+  <router-outlet></router-outlet>
 </div>
-
-<router-outlet></router-outlet>

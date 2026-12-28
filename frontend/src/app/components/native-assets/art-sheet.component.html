@@ -1,0 +1,288 @@
+<section class="art-sheet">
+  <header>
+    <b>{{label}}</b>
+    @if (opened) {
+      <div class="art-meter" dir="ltr" role="status">
+        <span i18n="@@art1000.loaded">Decoded</span>
+        <strong class="art-count">{{count}} / {{cells.length}}</strong>
+        @for (cell of cells; track cell) {
+          <i aria-hidden="true" [class.lit]="cell.decoded"></i>
+        }
+      </div>
+    }
+    @if (opened && adjustable) {
+      <button type="button" class="art-focus" (click)="fit=!fit" [attr.aria-pressed]="fit" i18n="@@art1000.focus">Fit artwork</button>
+    }
+    <button type="button" class="art-open" (click)="toggle()" [attr.aria-expanded]="opened">
+      @if (opened) {
+        <span i18n="@@art1000.close">Close gallery</span>
+      } @else {
+        <span i18n="@@art1000.open">Browse on-chain images</span>
+      }
+    </button>
+  </header>
+  @if (invalid && !opened) {
+    <p role="alert" class="art-invalid" i18n="@@art1000.badLink">Invalid gallery link. Open the collection from the first ID.</p>
+  }
+  @if (opened) {
+    <div class="art-nav">
+      <button type="button" class="art-prev" [disabled]="start<=0" (click)="shift(-1)" aria-label="Earlier IDs" i18n-aria-label="@@art1000.prev">←</button>
+      <b dir="ltr">#{{start}} @if(!peer){ – #{{cells[cells.length-1].n}} }</b>
+      <button type="button" class="art-next" [disabled]="start>(peer ? limit + 5 : limit)" (click)="shift(1)" aria-label="Later IDs" i18n-aria-label="@@art1000.next">→</button>
+      <form (submit)="$event.preventDefault();fromId(field)">
+        <label><span i18n="@@art1000.from">Start at ID</span>
+          <input class="art-start" #field [value]="start" maxlength="32" inputmode="numeric" enterkeyhint="go" (input)="invalid=false" [attr.aria-invalid]="invalid">
+        </label>
+        <button type="submit" i18n="@@art1000.go">Show</button>
+      </form>
+      @if (invalid) { <span class="art-invalid" role="alert" i18n="@@art1000.invalid">Check this ID</span> }
+    </div>
+    <details class="art-other">
+      <summary i18n="@@art1000.peer">Same ID in another collection</summary>
+      <form (submit)="$event.preventDefault();setPeer(otherField.value)">
+        <input class="art-collection" #otherField [value]="peer" [attr.aria-invalid]="badPeer" maxlength="96" required
+          autocomplete="off" spellcheck="false" aria-label="Collection ID" i18n-aria-label="@@art1000.col">
+        <button type="submit" i18n="@@art1000.read">Read both</button>
+        @if (peer) {
+          <button class="art-return" type="button" (click)="setPeer('')" i18n="@@art1000.return">One collection</button>
+        }
+        @if (badPeer) { <span class="art-bad-peer" role="alert" i18n="@@art1000.badPeer">Use a different valid collection ID</span> }
+      </form>
+    </details>
+    <div class="art-local" [class.art-local-empty]="!localHex && !localBusy && !localError" [class.art-dropping]="dragging" [attr.aria-busy]="localBusy"
+      (keydown.escape)="resetLocal();chooseFile.focus()"
+      (dragover)="dragLocal($event)" (dragleave)="leaveLocal($event)" (drop)="dropLocal($event)">
+      <input hidden #picker class="art-local-file" type="file" (change)="pickLocal(picker)" accept="image/webp,image/png,image/jpeg">
+      <button type="button" class="art-local-choose" #chooseFile (click)="picker.click()">
+        @if (localHex || localBusy) { <span i18n="@@art1100.replace">Replace file</span> }
+        @else { <span i18n="@@art1100.find">Match a local file</span> }
+      </button>
+      @if (localHex || localBusy || localError) {
+        <button type="button" class="art-local-clear" (click)="resetLocal();chooseFile.focus()" i18n="@@art1100.clear">Clear</button>
+      }
+      <div role="status" class="art-local-status">
+        @if (localError === 'many') {
+          <span class="art-local-alert art-local-many" i18n="@@art1100.many">Drop one file at a time.</span>
+        } @else if (localError === 'large') {
+          <span class="art-local-alert art-local-large" i18n="@@art1100.large">Choose a file up to 1 MiB.</span>
+        } @else if (localError === 'empty') {
+          <span class="art-local-alert art-local-empty" i18n="@@art1100.empty">This file is empty.</span>
+        } @else if (localError === 'read') {
+          <span class="art-local-alert art-local-read-error" i18n="@@art1100.read">File unavailable. Select it again on this device.</span>
+        } @else if (localError) {
+          <span class="art-local-alert art-local-invalid" i18n="@@art1100.format">Unsupported header or dimensions. Try an original WebP, JPEG or PNG.</span>
+        } @else if (localBusy) {
+          <span i18n="@@art1100.busy">Checking on this device…</span>
+        } @else if (localHex) {
+          <div class="art-local-flow">
+          <div class="art-local-original">
+          <span class="art-local-format" dir="ltr">{{localFormat}}</span>
+          <span class="art-local-bytes" dir="ltr">{{localHex.length / 2 | number}} B</span>
+          @if (localDigest) {
+            <details class="art-local-digest">
+              <summary dir="ltr">SHA-256 · {{localDigest.slice(0,10)}}…</summary>
+              <code class="art-local-sha" dir="ltr">{{localDigest}}</code>
+            </details>
+          }
+          @if (count) {
+            <span i18n="@@art1100.found">Identical files in this group</span>
+            <b class="art-local-number">{{localMatches.length}}</b>
+          } @else {
+            <span class="art-local-wait" i18n="@@art1100.wait">No originals available to compare yet.</span>
+          }
+          @if (localMatches.length && !peer) {
+            <details class="art-local-id">
+              <summary><span i18n="@@art1100.collection">Collection</span> · <bdi>{{id.slice(0,8)}}…</bdi></summary>
+              <code class="art-local-collection" dir="ltr">{{id}}</code>
+            </details>
+          }
+          </div>
+          <div class="art-local-branches" #results>
+          @for (hit of localMatches; track hit) {
+            <div class="art-local-branch">
+            <button type="button" class="art-local-hit" (keydown)="moveMatch($event,results,$index)" [attr.aria-pressed]="cells[active] === hit"
+              [attr.title]="peer ? hit.id : null" (click)="active = cells.indexOf(hit)">
+              @if (peer) { <span dir="ltr">{{hit.id.slice(0,8)}}… · </span> }
+              #{{hit.n}}
+            </button>
+            <a class="art-local-mint" [routerLink]="['/tx' | relativeUrl,hit.item.mintTxid]" [title]="hit.item.mintTxid">
+              <span i18n="@@art1100.mint">Mint</span> <bdi>{{hit.item.mintTxid.slice(0,8)}}… ↗</bdi>
+            </a>
+            @if (hit.reading.tx.status?.confirmed && hit.reading.tx.status.block_height != null) {
+              <a class="art-local-height" [routerLink]="['/block' | relativeUrl,hit.reading.tx.status.block_height]">#{{hit.reading.tx.status.block_height}}</a>
+            }
+            </div>
+          }
+          </div>
+          @if (localMatches.length === 2) {
+            <a class="art-local-pair" [routerLink]="[]" [queryParams]="pair(localMatches[0],localMatches[1])" i18n="@@art1100.pair">Compare records ↗</a>
+          }
+          </div>
+          <div class="art-local-foot">
+          <span class="art-local-coverage">
+            <span i18n="@@art1100.checked">Compared</span>
+            <b class="art-local-checked" dir="ltr">{{count}} / {{cells.length}}</b>
+          </span>
+          @if (count < cells.length) {
+            <span class="art-local-partial">
+              <span i18n="@@art1100.omitted">Not compared</span>
+              <bdi class="art-local-omitted">{{omitted}}</bdi>
+            </span>
+            @for (cell of cells; track cell) {
+              @if (cell.status === 'retry') {
+                <button type="button" [disabled]="busy" class="art-local-retry" (click)="retry(cell)">
+                  <span i18n="@@art1000.retry">Retry image</span> @if (peer) { <bdi>{{cell.id.slice(0,8)}}…</bdi> } #{{cell.n}}
+                </button>
+              }
+            }
+          }
+          @if (localMatches.length) {
+            <span class="art-local-note" i18n="@@art1100.scope">A file match cannot prove ownership.</span>
+          } @else if (count) {
+            <span class="art-local-different" i18n="@@art1100.different">None of the compared files match. Re-encoding changes bytes.</span>
+            @if (localDiff; as diff) {
+              <span class="art-local-diff">
+                <bdi>#{{cells[active].n}}</bdi> ·
+                <span i18n="@@art1100.zero">First offset (from 0)</span>
+                <code class="art-local-offset">{{diff.at}}</code> ·
+                <span i18n="@@art1100.order">Local → original</span>
+                <code class="art-local-chunk" dir="ltr">{{diff.local}} → {{diff.original}}</code>
+              </span>
+            }
+          }
+          </div>
+        } @else {
+          <span i18n="@@art1100.drop">Drop one original here · current group only · no upload</span>
+        }
+      </div>
+    </div>
+    @if (failures > 1) {
+      <button class="art-recover" type="button" [disabled]="busy" (click)="retryFailed()">
+        <span i18n="@@polish15.art.retry">Retry failed images</span> · {{failures}}
+      </button>
+    }
+    <div class="art-body" [attr.aria-busy]="busy" [class.art-sparse]="sparse">
+    @if (cells[active]; as current) {
+      <div class="art-stage">
+        <div class="art-paper art-feature" [class.art-placeholder]="!current.src">
+          @if (current.src) {
+            <img #stageImage (load)="loaded(current,stageImage)" (error)="unavailable(current)" [style.transform]="fit ? current.focus : null" [src]="current.src" [alt]="current.name || '#' + current.n">
+          } @else if (current.status === 'retry') {
+            <button type="button" class="art-retry" [disabled]="busy" (click)="retry(current)">
+              <span i18n="@@art1000.retry">Retry image</span> #{{current.n}}
+            </button>
+          } @else {
+            <span>#{{current.n}}
+              @switch (current.status) {
+                @case ('missing') { <span i18n="@@art1000.missing">Not indexed</span> }
+                @case ('conflict') { <span i18n="@@art1000.invalidImage">Unverified</span> }
+                @case ('unsupported') { <span i18n="@@art1000.unsupported">No preview</span> }
+                @default { <span i18n="@@art1000.pending">Reading…</span> }
+              }
+            </span>
+          }
+        </div>
+        <div class="art-meta" aria-live="polite">
+          <a class="art-record" [routerLink]="[]" [queryParams]="{id:current.id,nft:current.n}">#{{current.n}} ↗</a>
+          <bdi>{{current.name}}</bdi>
+          @if (current.reading?.checked) {
+          <a class="art-origin" [routerLink]="[]" [queryParams]="{id:current.id,nft:current.n,origin:1}" i18n="@@art1000.origin">Mint details ↗</a>
+          }
+        </div>
+        @if (peer) { <div class="art-selected-id" dir="ltr">{{current.id}}</div> }
+        @if (current.reading?.file; as file) {
+          <small dir="ltr">{{file.type}} · {{file.hex.length / 2 | number}} B @if (file.size) { · {{file.size.width}} × {{file.size.height}} }</small>
+        }
+        @if (current.reading?.digest) {
+          <details class="art-proof">
+            <summary i18n="@@art1000.proof">SHA-256 &amp; mint</summary>
+            @if (current.reading.file) {
+              <span i18n="@@art1000.file">File</span>
+              <app-clipboard [text]="current.reading.file.hash"></app-clipboard>
+              <code class="art-file">{{current.reading.file.hash}}</code>
+            }
+            @if (current.src && current.decoded) {
+              <a class="art-save" [href]="current.src"
+                [download]="'CAT721-' + current.id + '-' + current.n + '.' + current.reading.file.type.slice(6).replace('jpeg','jpg')"
+                i18n="@@art1000.save">Save original ↓</a>
+            }
+            <span i18n="@@art1000.packet">Envelope</span>
+            <app-clipboard [text]="current.reading.digest"></app-clipboard>
+            <code class="art-packet">{{current.reading.digest}}</code>
+            @if (current.reading.tx.status?.confirmed && current.reading.tx.status.block_height != null) {
+              <a class="art-minted" [routerLink]="['/block' | relativeUrl,current.reading.tx.status.block_height]">#{{current.reading.tx.status.block_height}} ↗</a>
+            }
+            <a [routerLink]="['/tx' | relativeUrl,current.item.mintTxid]">{{current.item.mintTxid.slice(0,10)}}… ↗</a>
+          </details>
+        }
+      </div>
+    }
+    @if (sparse) {
+      <div class="art-shortfall">
+        <span i18n="@@art1000.missing">Not indexed</span>
+        <bdi dir="ltr">{{missingIds}}</bdi>
+      </div>
+    } @else {
+    <div #rail class="art-grid" [class.art-duo]="peer">
+      @for (cell of cells; track cell) {
+        <button type="button" class="art-tile" [class.art-text-only]="!cell.src" [class.art-local-same]="localMatches.includes(cell)" (keydown)="move($event,rail,$index)" [class.held]="cell===anchor" [attr.aria-pressed]="active === $index" (click)="active=$index">
+          <div class="art-paper">
+            @if (localMatches.includes(cell)) {
+              <span class="art-local-mark"><span aria-hidden="true">✓</span><span class="visually-hidden" i18n="@@art1100.tag">Matches your file</span></span>
+            }
+            @if (cell.src) {
+              <img #image class="art-image" [style.transform]="fit ? cell.focus : null" (load)="loaded(cell,image)" (error)="unavailable(cell)" [src]="cell.src" [alt]="cell.name || '#' + cell.n">
+            } @else {
+              @switch (cell.status) {
+                @case ('missing') { <span class="art-missing" i18n="@@art1000.missing">Not indexed</span> }
+                @case ('retry') { <span class="art-failed" i18n="@@art1000.failed">Read failed</span> }
+                @case ('conflict') { <span class="art-unverified" i18n="@@art1000.invalidImage">Unverified</span> }
+                @case ('unsupported') { <span class="art-unsupported" i18n="@@art1000.unsupported">No preview</span> }
+                @default { <span i18n="@@art1000.pending">Reading…</span> }
+              }
+            }
+          </div>
+          <span class="art-idline">
+            <b>#{{cell.n}}</b>
+            @if (twin(cell)) { <span class="art-twin" i18n="@@art1000.twin">Same file</span> }
+          </span>
+          @if (peer) { <code class="art-short" [title]="cell.id">{{cell.id.slice(0,8)}}…{{cell.id.slice(-6)}}</code> }
+          @if (cell.item) { <bdi class="art-title">{{cell.name || '—'}}</bdi> }
+          @else if (cell.status === 'pending') { <span>…</span> }
+        </button>
+      }
+    </div>
+    }
+    </div>
+    <div class="art-pick">
+      <span class="art-share">
+        <a #group class="art-link" [routerLink]="[]" [queryParams]="{id, gallery:start,peer:peer || null}" i18n="@@art1000.link">Group link ↗</a>
+        <app-clipboard [text]="group.href"></app-clipboard>
+      </span>
+      @if (anchor) {
+        <button type="button" class="art-stop" (click)="anchor=null">A · #{{anchor.n}} ×</button>
+        @if (anchor !== cells[active] && cells[active].decoded) {
+          <a class="art-compare" [routerLink]="[]" [queryParams]="pair(anchor,cells[active])">
+            <span i18n="@@art1000.pair">Compare with</span> B · #{{cells[active].n}} ↗
+          </a>
+        } @else {
+          <span i18n="@@art1000.choose">Choose another image for B</span>
+        }
+      } @else if (cells[active].decoded) {
+        <button type="button" class="art-pin" (click)="anchor=cells[active]"><span i18n="@@art1000.pin">Set as A</span> · #{{cells[active].n}}</button>
+      }
+    </div>
+    @if (twin(cells[active]); as other) {
+      <div class="art-packets">
+        <span i18n="@@art1000.equal">Identical files</span>
+        @if (other.reading.digest !== cells[active].reading.digest) {
+          <span class="art-distinct" i18n="@@art1000.diff">Different envelopes</span>
+        }
+        @for (item of [cells[active],other]; track item) {
+          <code dir="ltr">#{{item.n}} · {{item.reading.digest.slice(0,12)}}…</code>
+        }
+        <a class="art-match" [routerLink]="[]" [queryParams]="pair(cells[active],other)" i18n="@@art1000.check">Inspect both ↗</a>
+      </div>
+    }
+  }
+</section>

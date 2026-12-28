@@ -1,80 +1,583 @@
-<app-indexing-progress></app-indexing-progress>
+<div class="mining">
+  @if (state.isAnyTestnet()) {
+    <h1 class="testnet-title" i18n="@@mining.testnet">Testnet mining</h1>
+  } @else {
+    <h1 i18n>Merged mining</h1>
+  }
+  <p *ngIf="!state.isAnyTestnet()" class="intro" i18n>Bitcoin miners can secure OP_CAT Layer through AuxPoW. They earn transaction fees with no block subsidy.</p>
 
-<div class="container-xl dashboard-container">
-
-  <div class="row row-cols-1 row-cols-md-2">
-
-    <div class="col">
-      <div class="main-title">
-        <span [attr.data-cy]="'reward-stats'" i18n="mining.reward-stats">Reward stats</span>&nbsp;
-        <span style="font-size: xx-small" i18n="mining.144-blocks">(144 blocks)</span>
-      </div>
-      <div class="card-wrapper">
-        <div class="card">
-          <div class="card-body more-padding">
-            <app-reward-stats></app-reward-stats>
+  @if (candidates$ | async; as snapshot) {
+    @if (inspected(snapshot.items); as selected) {
+      <div class="relay">
+        <div class="relay-head">
+          <b i18n="@@pool500.title">AuxPoW · BTC candidate heights</b>
+          @if (snapshot.hasHeight) {
+            <span i18n="@@pulse.protocol.caution">Mining jobs only · BTC confirmation unknown</span>
+          } @else {
+            <span i18n="@@pool500.unreadable">No readable BTC candidate heights in this sample</span>
+          }
+          <span class="sample-bounds">
+            <span i18n="@@pool500.window">Recent blocks</span> {{snapshot.count}}
+            @if (validTime(snapshot.items[0].timestamp)) {
+              · <time [attr.datetime]="snapshot.items[0].timestamp*1000 | date:&quot;yyyy-MM-dd'T'HH:mm:ss'Z'&quot;:'UTC'">{{snapshot.items[0].timestamp*1000 | date:'yyyy-MM-dd HH:mm:ss':'UTC'}} UTC</time>
+            }
+          </span>
+        </div>
+        <div class="relay-tools">
+          <button type="button" class="counts" [attr.aria-pressed]="measure === 'tx'" (click)="measure = 'tx'" i18n="@@window600.users">User transactions</button>
+          <button type="button" class="counts" [attr.aria-pressed]="measure === 'fee'" (click)="measure = 'fee'" i18n="@@wave.protocol.groupFees">Block fees</button>
+          <button type="button" class="counts" [attr.aria-pressed]="measure === 'bytes'" (click)="measure = 'bytes'" i18n="@@pulse.protocol.bytes">Size · B</button>
+          <button class="relay-peak" type="button" (click)="jumpNode(rail, snapshot.items, snapshot.ordered)" i18n="@@pulse.protocol.jump">Peak block ↗</button>
+          <button type="button" class="download-relay" (click)="exportRelay(snapshot.items)" i18n="@@pulse.protocol.download">Save sample · JSON</button>
+        </div>
+        <div #rail class="relay-rail" dir="ltr">
+          @for (group of snapshot.runs; track group.items[0].id) {
+            <div class="relay-group" [class.in-focus]="group.items.includes(selected)" [style.flex-grow]="group.items.length" [style.min-width.px]="94 * group.items.length">
+              @if (snapshot.hasHeight) {
+              <div class="relay-band">
+                @if (group.height !== null) {
+                  <button class="relay-parent" type="button" (click)="revealGroup(group.height)"
+                     [attr.aria-controls]="'aux-group-'+group.height" title="View all blocks with this candidate height" i18n-title="@@pool500.expand">#{{group.height | number}} <small class="job-volume">× {{group.items.length}}</small></button>
+                } @else {
+                  <span class="relay-parent relay-unreadable" title="Candidate height unavailable" i18n-title="@@pool500.unknown">—</span>
+                }
+              </div>
+              <svg class="relay-wire" aria-hidden="true" viewBox="0 0 100 52" preserveAspectRatio="none">
+                @for (block of group.height !== null ? group.items : []; track block.id) {
+                  <path [attr.d]="'M50 0 C50 27 ' + (($index + 0.5) * 100 / group.items.length) + ' 20 ' + (($index + 0.5) * 100 / group.items.length) + ' 52'" vector-effect="non-scaling-stroke" [class.lit]="block === selected"/>
+                }
+              </svg>
+              }
+              <div class="relay-nodes">
+                @for (block of group.items; track block.id) {
+                  <button type="button" class="relay-chip" [class.between]="intervalTotals(snapshot.items,selected)?.ids.has(block.id)" #chip (keydown)="moveNode($event, rail, chip)" [attr.aria-pressed]="block === selected" (click)="inspectedId = block.id">
+                    #{{block.height}}
+                    @if (validTime(block.timestamp)) {
+                      <time [attr.datetime]="block.timestamp*1000 | date:&quot;yyyy-MM-dd'T'HH:mm:ss'Z'&quot;:'UTC'"
+                            [title]="(block.timestamp*1000 | date:'yyyy-MM-dd HH:mm:ss':'UTC') + ' UTC'">{{block.timestamp*1000 | date:'HH:mm:ss':'UTC'}}</time>
+                    }
+                    <span><i [style.width.%]="100 * (nodeValue(block) ?? 0) / nodeMax(snapshot.items)"></i></span>
+                    <small>{{(nodeValue(block) | number) ?? '—'}} {{measure === 'tx' ? '' : measure === 'fee' ? 'sat' : 'B'}}</small>
+                  </button>
+                }
+              </div>
+            </div>
+          }
+        </div>
+        <div class="relay-read" aria-live="polite">
+          <a [routerLink]="['/block' | relativeUrl, selected.id]" [queryParams]="{ showDetails: true }" fragment="details">OP_CAT #{{selected.height | number}} ↗</a>
+          @if (parent(selected); as candidate) {
+            <b>BTC #{{candidate | number}}</b>
+          } @else {
+            <span class="unreadable-hint" i18n="@@pool500.unknown">Candidate height unavailable</span>
+          }
+          <span>{{poolLabel(selected.extras?.pool)}}</span>
+          @if (previous(selected, snapshot.items); as before) {
+            <button type="button" class="relay-gap" (click)="selectInterval(rail, before, snapshot.ordered)">
+              <span i18n="@@pulse.protocol.delta">Timestamp gap from</span> #{{before.height | number}} · {{selected.timestamp - before.timestamp}} s
+            </button>
+          }
+          <a class="sample-compare" [routerLink]="['/' | relativeUrl]"
+             [queryParams]="{at: compareWindow(snapshot.items[0].height, selected.height), compare: selected.height}"
+             i18n="@@pool500.compare">Compare blocks ↗</a>
+          <button type="button" class="relay-pin" (click)="anchor = anchor ? null : selected" [attr.aria-pressed]="!!anchor">
+            @if (anchor) { <span i18n="@@pulse.protocol.clearBlock">Clear baseline block</span> }
+            @else { <span i18n="@@pulse.protocol.pinBlock">Set baseline block</span> }
+          </button>
+        </div>
+        @if (anchor) {
+          <div class="relay-diff" dir="ltr">
+            <span>#{{selected.height}} − #{{anchor.height}}</span>
+            <span>{{(metricDelta(selected,'tx') | number) ?? '—'}} TXs</span>
+            <span>{{(metricDelta(selected,'fee') | number) ?? '—'}} sat</span>
+            <span>{{(metricDelta(selected,'bytes') | number) ?? '—'}} B</span>
           </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- difficulty adjustment -->
-    <div class="col">
-      <div class="main-title" i18n="dashboard.difficulty-adjustment">Difficulty Adjustment</div>
-      <app-difficulty-mining [attr.data-cy]="'difficulty-adjustment'" [showTitle]="false" [showProgress]="false" [showHalving]="true"></app-difficulty-mining>
-    </div>
-
-    <!-- pool distribution -->
-    <div class="col" style="margin-bottom: 1.47rem">
-      <div class="card">
-        <div class="card-body pl-2 pr-2">
-          <div class="mempool-graph">
-            <app-pool-ranking [height]="poolGraphHeight" [attr.data-cy]="'pool-distribution'" [widget]=true></app-pool-ranking>
+        }
+        @if (intervalTotals(snapshot.items,selected); as range) {
+          <div class="relay-range">
+            <span i18n="@@orbit.protocol.range">Range including both blocks</span>
+            <b>{{range.ids.size}}</b>
+            <span i18n="@@orbit.protocol.elapsed">Timestamp gap</span><b>{{range.duration}} s</b>
+            <span i18n="@@window600.users">User transactions</span><b>{{range.transactions | number}}</b>
+            <span i18n="@@wave.protocol.groupFees">Block fees</span><b>{{range.fees | number}} sat</b>
           </div>
-          <div class="mt-1"><a [attr.data-cy]="'pool-distribution-view-more'" [routerLink]="['/graphs/mining/pools' | relativeUrl]" i18n="dashboard.view-more">View more &raquo;</a></div>
-        </div>
+        } @else if (anchor && anchor.id !== selected.id) {
+          <div class="range-incomplete" role="status" i18n="@@pool500.missingRange">Range totals unavailable. Check block continuity and missing values.</div>
+        }
+        @if (snapshot.intervals.length) {
+          <details class="cadence">
+            <summary i18n="@@orbit.protocol.cadence">Block timestamp gaps · oldest first</summary>
+            @if (gapSubset(snapshot.intervals,selected); as series) {
+              <div class="cadence-stats">
+                <select #kind class="cadence-kind" [value]="gapKind" (change)="gapKind=$any($event.target).value"
+                        aria-label="Parent candidate heights" i18n-aria-label="@@orbit.protocol.candidate">
+                  <option value="all" i18n="@@orbit.protocol.every">All intervals</option>
+                  <option value="same" i18n="@@orbit.protocol.same">Same candidate height</option>
+                  <option value="change" i18n="@@orbit.protocol.change">Different candidate heights</option>
+                  <option value="unknown" i18n="@@pool500.unknown">Candidate height unavailable</option>
+                  <option value="clock" i18n="@@pool500.clock">Zero or negative gaps</option>
+                </select>
+                <span i18n="@@orbit.protocol.median">Median · samples</span>
+                <strong class="cadence-median">{{series.median===null ? '—' : series.median+' s'}} · {{series.items.length}}</strong>
+                @for (edge of series.edges; track edge.block.id) {
+                  <button type="button" class="edge-gap" (click)="selectInterval(rail,edge.block,snapshot.ordered)">
+                    @if ($first) { <span i18n="@@pool500.minimum">Min</span> }
+                    @else { <span i18n="@@pool500.maximum">Max</span> }
+                    {{edge.gap}} s ↗
+                  </button>
+                }
+              </div>
+            @if (series.clock) {
+              <span class="clock-note" i18n="@@pool500.timeWarning">Equal or reversed timestamps are not measures of mining time.</span>
+            } @else if (series.changed) {
+            <span i18n="@@orbit.protocol.orange">Orange marks a different parent candidate height</span>
+            }
+            @if (!series.items.length) {
+              <div class="cadence-empty" role="status">
+                <span i18n="@@pool500.empty">No matching gaps in this sample.</span>
+                <button class="cadence-reset" type="button" (click)="gapKind='all';kind.focus()" i18n="@@pool500.reset">Show all</button>
+              </div>
+            }
+            <div #gapRail class="cadence-series" dir="ltr">
+              @for (item of series.items; track item.block.id) {
+                <button class="cadence-bar" type="button" #bar
+                     (keydown)="moveNode($event,gapRail,bar,'.cadence-bar')" [attr.aria-pressed]="item.block===selected"
+                     (click)="selectInterval(rail,item.block,snapshot.ordered)" [class.unresolved]="item.changed === null" [class.roll]="item.changed" [class.reversed]="item.gap<0" [class.same-second]="item.gap===0"
+                     [attr.aria-label]="'#'+(item.block.height-1)+' → #'+item.block.height+' · '+item.gap+' s'"
+                     [title]="'#'+(item.block.height-1)+' → #'+item.block.height">
+                  <span><i [style.height.%]="item.width"></i></span>
+                  {{item.gap}} s
+                </button>
+              }
+            </div>
+            @if (series.current; as pair) {
+              <div class="gap-pair" role="status" dir="ltr">
+                <span>OP_CAT #{{pair.block.height-1}} → #{{pair.block.height}}</span>
+                <span>{{pair.gap}} s</span>
+                @if (pair.changed === null) {
+                  <span i18n="@@pool500.gapUnknown">Unavailable candidate</span>
+                } @else {
+                  <span [class.transition-gap]="pair.changed"><span i18n="@@pool500.targets">BTC candidates</span> #{{pair.prior}} → #{{pair.current}}</span>
+                }
+              </div>
+            }
+            }
+          </details>
+        }
+        @if (heightBytes(selected); as bytes) {
+          <details class="relay-script">
+            <summary i18n="@@pulse.protocol.raw">Parent coinbase · height bytes</summary>
+            <code dir="ltr"><mark>{{bytes.prefix}}</mark>@if (commitment(bytes.rest); as field) {
+              <ng-container>{{bytes.rest.slice(0,field.offset)}}</ng-container><span class="proof-part tag">{{bytes.rest.slice(field.offset,field.offset+8)}}</span><span class="proof-part root">{{bytes.rest.slice(field.offset+8,field.offset+72)}}</span><span class="proof-part size">{{bytes.rest.slice(field.offset+72,field.offset+80)}}</span><span class="proof-part nonce">{{bytes.rest.slice(field.offset+80,field.offset+88)}}</span>{{bytes.rest.slice(field.offset+88)}}} @else { {{bytes.rest}} }</code>
+            @if (commitment(bytes.rest); as proof) {
+              @for (text of readableParts(bytes.rest.slice(0,proof.offset)); track $index) {
+                <div class="miner-note">
+                  <span i18n="@@orbit.protocol.ascii">Text before marker · ASCII</span>
+                  <bdi class="coinbase-ascii">{{text}}</bdi>
+                </div>
+              }
+              <div class="proof-key">
+                <span class="tag" i18n="@@orbit.protocol.tag">Marker</span>
+                <span class="root" i18n="@@orbit.protocol.proofRoot">Root</span>
+                <span class="size" i18n="@@orbit.protocol.proofSize">Tree size</span>
+                <span class="nonce">Nonce</span>
+              </div>
+              <div class="tree-fields">
+                <span i18n="@@pulse.protocol.tree">Tree size</span><b>{{proof.size}}</b>
+                <span>Nonce</span><b>{{proof.nonce}}</b>
+                <span i18n="@@pulse.protocol.root">Commitment root · stored order</span>
+              </div>
+              <code class="commit-root" dir="ltr">{{proof.root}}</code>
+              @if (baselineProof(); as prior) {
+                <section class="root-pair">
+                  <span i18n="@@orbit.protocol.baseRoot">Baseline commitment root</span> · #{{anchor.height}}
+                  <code dir="ltr">{{prior.root}}</code>
+                  <div>
+                    @for (equal of [parent(anchor)===parent(selected), prior.root===proof.root, prior.size===proof.size, prior.nonce===proof.nonce]; track $index) {
+                      <span [class.match]="equal" [class.different]="!equal">
+                        @switch ($index) {
+                          @case (0) { <span i18n="@@orbit.protocol.parentHeight">Candidate height</span> }
+                          @case (1) { <span i18n="@@orbit.protocol.proofRoot">Root</span> }
+                          @case (2) { <span i18n="@@orbit.protocol.proofSize">Tree size</span> }
+                          @default { Nonce }
+                        }
+                        {{equal ? '=' : '≠'}}
+                      </span>
+                    }
+                  </div>
+                </section>
+              }
+            }
+          </details>
+        }
       </div>
-    </div>
+    }
+  }
+  <div class="panels">
+    <section *ngIf="{history: hash$ | async, day: rates.day$ | async} as hash">
+      <header>
+        <h2 i18n>Estimated hashrate</h2>
+        <div class="periods hash-range" role="group" aria-label="Hashrate period" i18n-aria-label="@@night.protocol.hashPeriod">
+          @for (range of ['3d', '1w', '1m']; track range) {
+            <button type="button" [attr.aria-pressed]="hashPeriod.value === range"
+              (click)="selectHashPeriod(range)">{{range === '1m' ? '1mo' : range}}</button>
+          }
+        </div>
+        <a [routerLink]="['/graphs/mining/hashrate-difficulty' | relativeUrl]" [fragment]="hashPeriod.value" i18n>History →</a>
+      </header>
+      <div class="value">
+        @if (displayHashrate(hash.day?.local ?? hash.history?.data?.current); as estimate) {
+          {{ estimate.value | number:'1.1-2' }} <small>{{estimate.unit}}</small>
+        } @else { — }
+      </div>
+      <div class="caption hash-compare">
+        @if (hash.day?.local) {
+          <span i18n="@@rate.day">24h estimate</span>
+        } @else if (hash.history?.data?.current) {
+          <span i18n="@@rate.current">Current estimate</span>
+        }
+        @if (!state.isAnyTestnet()) {
+          <span><span i18n="@@polish15.mining.btcShare">Share of BTC hashrate · 24h</span>
+            <b dir="ltr">@if (hash.day?.ratio; as ratio) {
+              @if (ratio < 0.00000001) {&lt;}{{ (ratio < 0.00000001 ? 0.00000001 : ratio) | percent:(ratio < 0.0001 ? '1.2-6' : '1.2-2') }}
+            } @else { {{ !hash.day || hash.day.pending ? '…' : '—' }} }</b>
+          </span>
+          @if (displayHashrate(hash.day?.bitcoin); as bitcoin) {
+            <a href="https://mempool.space/api/v1/mining/pools/24h" target="_blank" rel="noopener noreferrer">
+              <span i18n="@@rate.network">BTC network</span> {{bitcoin.value | number:'1.1-2'}} {{bitcoin.unit}} ↗
+            </a>
+          }
+        }
+        @if (hash.day && !hash.day.pending && (!hash.day.local || (!state.isAnyTestnet() && !hash.day.ratio))) {
+          @if (!hash.day.local) {
+            <span role="status" i18n="@@polish15.mining.localMissing">OP_CAT 24h estimate unavailable</span>
+          } @else {
+            <span role="status" i18n="@@polish15.mining.btcMissing">BTC 24h estimate unavailable</span>
+          }
+          <button type="button" class="ref-retry" (click)="rates.refresh.next()" i18n="@@rate.retry">Retry 24h estimate</button>
+        }
+      </div>
+      @if (hash.history?.data?.chart; as chart) {
+        <ng-container *ngIf="(chart.samples[day ?? -1] ?? chart.samples[chart.samples.length - 1]) as selected">
+        @if (chart.samples.length === 1) {
+          <p class="sample-note" i18n="@@polish15.mining.single">One daily sample. No trend yet.</p>
+        } @else {
+        @if (chart.segments.length > 1) {
+          <p class="sample-note" i18n="@@polish15.mining.gaps">Gaps indicate missing days.</p>
+        }
+        <div class="plot hash-plot" dir="ltr">
+          <svg viewBox="0 0 500 100" preserveAspectRatio="none" role="img" aria-label="Estimated hashrate" i18n-aria-label>
+            <defs>
+              <linearGradient id="hash-fill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#447fff" stop-opacity=".22"/>
+                <stop offset="100%" stop-color="#447fff" stop-opacity=".02"/>
+              </linearGradient>
+            </defs>
+            @for (part of chart.segments; track $index) {
+              <polygon [attr.points]="part.area" fill="url(#hash-fill)"/>
+              <polyline [attr.points]="part.points" fill="none" stroke="#3065ed" vector-effect="non-scaling-stroke" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+            }
+            @if (showMean) {
+              <path class="moving-line" stroke-linecap="round" [attr.d]="chart.moving" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" fill="none"/>
+            }
+          </svg>
+          @if (baseline(chart.samples); as ref) {
+            <span class="reference-line" [style.left.%]="ref.x / 5"></span>
+          }
+          <span class="hash-guide" [style.left.%]="selected.x / 5"><i [style.top.%]="selected.y"></i></span>
+          <input #probe type="range" class="hash-probe" min="0" [max]="chart.samples.length - 1"
+            [value]="day ?? chart.samples.length - 1" (input)="day = probe.valueAsNumber"
+            aria-label="Select a daily hashrate sample" i18n-aria-label="@@night.protocol.scrub"
+            [attr.aria-valuetext]="(selected.time * 1000 | date:'mediumDate':'UTC') + ', ' + (selected.rate | number:'1.2-2') + ' ' + chart.unit">
+          <span class="high">{{chart.high | number}}</span><span class="low">{{chart.low | number}}</span>
+        </div>
+        <div class="axis" dir="ltr">
+          <span>{{ chart.start * 1000 | date:'MMM d':'UTC' }}</span>
+          <span><span class="unit">24h · {{chart.unit}}</span> UTC</span>
+          <span>{{ chart.end * 1000 | date:'MMM d':'UTC' }}</span>
+        </div>
+        }
+        <div class="hash-read">
+          <span>{{ selected.time * 1000 | date:'mediumDate':'UTC' }} UTC</span>
+          <b>{{selected.rate | number:'1.2-2'}} {{chart.unit}}</b>
+        </div>
+        @if (chart.samples.length > 1) {
+        <div class="hash-tools">
+          <button type="button" class="average-toggle" [attr.aria-pressed]="showMean" (click)="showMean = !showMean" i18n="@@wave.protocol.rolling">3-day average</button>
+          @if (showMean) {
+            @if (selected.mean !== null) {
+              <span class="average-value">{{selected.mean | number:'1.2-2'}} {{chart.unit}}</span>
+            } @else {
+              <span class="average-value" i18n="@@polish15.mining.mean">Requires 3 consecutive days</span>
+            }
+          }
+          <button class="reference-day" type="button" (click)="reference = baseline(chart.samples) ? null : selected.time">
+            @if (baseline(chart.samples)) { <span i18n="@@wave.protocol.unpin">Clear baseline</span> }
+            @else { <span i18n="@@wave.protocol.pin">Set baseline</span> }
+          </button>
+          @if (baseline(chart.samples); as ref) {
+            <span class="hash-difference">{{ref.time * 1000 | date:'MMM d':'UTC'}} · {{ref.rate | number:'1.2-2'}} {{chart.unit}} → {{selected.rate > ref.rate ? '+' : ''}}{{selected.rate - ref.rate | number:'1.2-2'}} {{chart.unit}} ({{selected.rate / ref.rate - 1 | percent:'1.2-2'}})</span>
+          }
+        </div>
+        }
+        </ng-container>
+      } @else {
+        <ng-container *ngTemplateOutlet="status; context: { $implicit: hash.history?.loading, reload: retryHash }"></ng-container>
+      }
+    </section>
 
-    <!-- hashrate -->
-    <div class="col" style="margin-bottom: 1.47rem">
-      <div class="card">
-        <div class="card-body pl-lg-3 pr-lg-3 pl-2 pr-2">
-          <div class="fixed-mempool-graph">
-            <app-hashrate-chart [height]="hashrateGraphHeight" [attr.data-cy]="'hashrate-graph'" [widget]="true"></app-hashrate-chart>
+    @if (state.isAnyTestnet()) {
+      <section id="fees" *ngIf="testnetDay$ | async as day">
+        <header>
+          <h2 i18n>Transaction fees · 24h</h2>
+          <a [routerLink]="['/blocks' | relativeUrl]" i18n>Blocks</a>
+        </header>
+        @if (day.data; as summary) {
+          <div class="value">{{ (summary.fees | number) ?? '—' }} <small>sat</small></div>
+          <div class="caption" dir="ltr">#{{summary.blocks[0].avgHeight}} – #{{summary.blocks[summary.blocks.length-1].avgHeight}}</div>
+          <div class="hash-read"><span i18n>Blocks</span><b>{{ summary.blocks.length | number }}</b></div>
+          <div class="hash-read"><span i18n>Avg. block time</span><b>{{ summary.interval | number:'1.1-1' }} s</b></div>
+          <p class="note" i18n="@@opcat.noFeeSeries">Testnet fee history is unavailable. The total is shown only when the block range matches.</p>
+        } @else {
+          <ng-container *ngTemplateOutlet="status; context: { $implicit: day.loading, reload: retryFees }"></ng-container>
+        }
+      </section>
+    } @else {
+    <section *ngIf="fees$ | async as fees">
+      <header>
+        <h2 i18n>Transaction fees · 24h</h2>
+        <a [routerLink]="['/graphs/mining/block-fees' | relativeUrl]" fragment="24h" i18n>History →</a>
+      </header>
+      @if (fees.data; as data) {
+        <div class="value">{{ data.approximate ? '≈ ' : '' }}{{ data.total | number }} <small>sat</small></div>
+        <div class="caption" aria-live="polite">
+          @if (hour != null) {
+            {{ data.hours[hour].start * 1000 | date:'MMM d, HH:mm':'UTC' }}–{{ (data.hours[hour].start + 3600) * 1000 | date:'HH:mm':'UTC' }}
+            UTC <b>{{ (bySample ? data.hours[hour].average : data.hours[hour].fees) | number:'1.0-2' }} sat</b>
+            · {{ data.hours[hour].count | number }} <span i18n="@@night.protocol.samples">samples</span>
+          } @else {
+            <span i18n="@@polish15.mining.coverage">Hours with samples</span> <b>{{data.coverage}} / 24</b>
+          }
+        </div>
+        <div class="plot" dir="ltr">
+          <div #hours class="bars" (mouseleave)="hour = focusedHour" (focusout)="hour = focusedHour = null">
+            @for (bar of data.hours; track $index) {
+              <button type="button" [class.chosen]="hour === $index"
+                [disabled]="!bar.count" [attr.aria-label]="(bar.start * 1000 | date:'MMM d, HH:mm':'UTC') + ' UTC · ' + (bar.count ? ((bySample ? bar.average : bar.fees) | number:'1.0-2') + ' sat' : missingHour)"
+                (keydown.home)="moveHour(hours, -1, 1); $event.preventDefault()"
+                (keydown.end)="moveHour(hours, 24, -1); $event.preventDefault()"
+                (keydown.arrowleft)="moveHour(hours, $index, -1); $event.preventDefault()"
+                (keydown.arrowright)="moveHour(hours, $index, 1); $event.preventDefault()"
+                (focus)="hour = focusedHour = $index" (mouseenter)="hour = bar.count ? $index : focusedHour" (click)="hour = $index">
+                <span [style.height.%]="bar.fees ? 100 * (bySample ? bar.average / data.averageMax : bar.fees / data.max) : 0"></span>
+              </button>
+            }
           </div>
-          <div class="mt-1"><a [routerLink]="['/graphs/mining/hashrate-difficulty' | relativeUrl]" fragment="1y" i18n="dashboard.view-more">View more &raquo;</a></div>
+          @if (data.max) { <span class="high">{{ (bySample ? data.averageMax : data.max) | number:'1.0-2' }}</span> }
+          <span class="low">0</span>
         </div>
-      </div>
-    </div>
-
-    <!-- Recent blocks -->
-    <div class="col">
-      <div class="card">
-        <div class="card-body">
-          <a class="title-link" href="" [routerLink]="['/blocks' | relativeUrl]">
-            <h5 class="card-title d-inline" i18n="dashboard.recent-blocks">Recent Blocks</h5>
-            <span>&nbsp;</span>
-            <fa-icon [icon]="['fas', 'external-link-alt']" [fixedWidth]="true" style="vertical-align: text-top; font-size: 13px; color: var(--title-fg)"></fa-icon>
-          </a>
-          <app-blocks-list [attr.data-cy]="'latest-blocks'" [widget]=true></app-blocks-list>
+        <div class="axis" dir="ltr">
+          <span>{{ (data.end - 86400) * 1000 | date:'MMM d, HH:mm':'UTC' }}</span>
+          <span>@if (bySample) { <span class="unit" i18n="@@night.protocol.perSample">sat/sample</span> } @else { <span class="unit" i18n>Hourly · sat</span> } UTC</span>
+          <span>{{ data.end * 1000 | date:'MMM d, HH:mm':'UTC' }}</span>
         </div>
-      </div>
-    </div>
-
-    <!-- Difficult adjustments -->
-    <div class="col">
-      <div class="card">
-        <div class="card-body">
-          <a class="title-link" href="" [routerLink]="['/graphs/mining/hashrate-difficulty' | relativeUrl]">
-            <h5 class="card-title d-inline" i18n="dashboard.adjustments">Adjustments</h5>
-            <span>&nbsp;</span>
-            <fa-icon [icon]="['fas', 'external-link-alt']" [fixedWidth]="true" style="vertical-align: text-top; font-size: 13px; color: var(--title-fg)"></fa-icon>
-          </a>
-          <app-difficulty-adjustments-table [attr.data-cy]="'difficulty-adjustments-table'"></app-difficulty-adjustments-table>
+        <div class="fee-actions">
+          <div class="periods fee-mode" role="group" aria-label="Hourly fees" i18n-aria-label="@@night.protocol.hourlyFees">
+            <button type="button" [attr.aria-pressed]="!bySample" (click)="bySample = false" i18n="@@night.protocol.hourlyTotal">Hourly total</button>
+            <button type="button" [attr.aria-pressed]="bySample" (click)="bySample = true" i18n="@@night.protocol.mean">Per sample</button>
+          </div>
+          <button type="button" class="jump-peak" (click)="focusPeak(hours, data)" i18n="@@night.protocol.jumpPeak">Peak hour ↗</button>
         </div>
-      </div>
-    </div>
+        @if (hour !== null && data.total > 0) {
+          <div class="running-read">
+            <span i18n="@@wave.protocol.running">Through this hour</span>
+            <b>{{data.approximate ? '≈ ' : ''}}{{data.hours[hour].cumulative | number}} sat · {{data.hours[hour].cumulative / data.total | percent:'1.2-2'}}</b>
+            <div><i [style.width.%]="100 * data.hours[hour].cumulative / data.total"></i></div>
+          </div>
+        }
+      } @else {
+        <ng-container *ngTemplateOutlet="status; context: { $implicit: fees.loading, reload: retryFees }"></ng-container>
+      }
+    </section>
+    }
 
+    <section *ngIf="pools$ | async as pools" class="pools">
+      <header>
+        <h2 i18n>Mining pools</h2>
+        <div class="periods" role="group" i18n-aria-label aria-label="Pool statistics period">
+          @for (range of periods; track range) {
+            <button type="button" [attr.aria-pressed]="period.value === range" (click)="period.next(range)">{{range === '1m' ? '1mo' : range}}</button>
+          }
+        </div>
+      </header>
+      @if (pools.data; as data) {
+        @if (data.total) {
+          <div class="pool-rate">
+            <span i18n="@@night.protocol.blocksWithTx">Block composition</span>
+            <button type="button" [attr.aria-pressed]="poolRates" (click)="poolRates = !poolRates">
+              @if (poolRates) { <span i18n="@@night.protocol.showCounts">Show counts</span> }
+              @else { <span i18n="@@night.protocol.showRates">Show percentages</span> }
+            </button>
+          </div>
+        }
+        @if (data.covered < data.total) {
+          <div class="pool-coverage" role="status">
+            <span i18n="@@pool500.coverage">Partial coverage · blocks reported by pool</span>
+            {{data.covered | number}} / {{data.total | number}}
+          </div>
+        }
+        <div class="breakdown">
+          <div><span i18n>All blocks</span><strong>{{data.total | number}}</strong></div>
+          <div><span i18n>With TXs</span><strong>{{data.covered < data.total ? '—' : poolRates && data.total ? (1 - data.empty / data.total | percent:'1.2-2') : (data.total - data.empty | number)}}</strong></div>
+          <div><span i18n>Empty</span><strong>{{data.covered < data.total ? '—' : poolRates && data.total ? (data.empty / data.total | percent:'1.2-2') : (data.empty | number)}}</strong></div>
+        </div>
+        @if (data.total) {
+          @if (data.covered === data.total) {
+          <div class="distribution" aria-hidden="true"><span [style.width.%]="100 * (data.total - data.empty) / data.total"></span></div>
+          }
+          <table>
+            <thead>
+              <tr><th i18n>Pool</th><th i18n>Blocks</th><th i18n>Empty</th><th i18n>Block share</th></tr>
+            </thead>
+            <tbody>
+              @for (pool of data.pools; track pool.slug || pool.name) {
+                <tr>
+                  <td>
+                    @if (pool.slug && pool.slug !== 'unknown') {
+                      <a [routerLink]="['/mining/pool' | relativeUrl, pool.slug]">{{poolLabel(pool)}}</a>
+                    } @else {
+                      {{poolLabel(pool)}}
+                    }
+                    <button type="button" class="compare-pool" [attr.aria-pressed]="hasPool(pool)"
+                      [disabled]="!pool.blockCount || (!hasPool(pool) && poolPair.length === 2)"
+                      (click)="comparePool(pool, data.total)" i18n="@@pulse.protocol.comparePool">Compare</button>
+                  </td>
+                  <td>{{ pool.blockCount | number }}</td>
+                  <td>{{ poolRates ? (pool.blockCount ? (pool.emptyBlocks / pool.blockCount | percent:'1.2-2') : '—') : (pool.emptyBlocks | number) }}</td>
+                  <td>{{ pool.blockCount / data.total | percent:'1.0-3' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        } @else {
+          <p i18n>No blocks in this period.</p>
+        }
+        @if (poolPair.length) {
+          <div class="pool-pair">
+            <div><span i18n="@@pulse.protocol.pair">Snapshots · block share / empty rate</span>
+              <button type="button" class="pair-reset" (click)="poolPair = []" i18n="@@pulse.protocol.reset">Clear</button>
+            </div>
+            @for (row of poolPair; track $index) {
+              <div class="pair-label">
+                <span>{{poolLabel(row.pool)}} · {{row.period === '1m' ? '1mo' : row.period}}</span>
+                <span>{{row.pool.blockCount | number}} / {{row.total | number}}</span>
+                <b>{{row.pool.blockCount / row.total | percent:'1.2-2'}}</b>
+                <b class="pair-empty">{{row.pool.emptyBlocks / row.pool.blockCount | percent:'1.2-2'}}</b>
+                <button type="button" class="remove-snapshot" [attr.aria-label]="removeSnapshot + ' · ' + poolLabel(row.pool) + ' · ' + row.period"
+                  (click)="poolPair.splice($index, 1)">×</button>
+                <div class="pair-scale" aria-hidden="true"><i [style.width.%]="100 * row.pool.emptyBlocks / row.pool.blockCount"></i></div>
+              </div>
+            }
+            @if (poolPair.length === 2) {
+              <div class="pair-share">
+                <span i18n="@@pool500.share">Block share · 2 − 1, percentage points</span>
+                <b>{{shareDifference() | number:'1.2-2'}}</b>
+              </div>
+              <div class="pair-change">
+                <span i18n="@@pulse.protocol.pp">Empty rate · 2 − 1, percentage points</span>
+                <b>{{emptyDifference() | number:'1.2-2'}}</b>
+                <button type="button" class="swap-pool" (click)="poolPair.reverse()" i18n="@@pulse.protocol.swap">Swap</button>
+              </div>
+            }
+          </div>
+        }
+        @if (poolRates && data.total) {
+          <p class="rate-caption" i18n="@@night.protocol.poolRateNote">Each pool’s empty rate uses its own block count.</p>
+        }
+        <p class="note" i18n="@@opcat.poolShare">Empty blocks have no user transactions. Block share is the percentage of OP_CAT Layer blocks mined by each pool during this period.</p>
+      } @else {
+        <ng-container *ngTemplateOutlet="status; context: { $implicit: pools.loading, reload: period.value === '24h' ? rates.refresh : retryPools }"></ng-container>
+      }
+    </section>
+
+    <section>
+      <header>
+        <h2 i18n>Recent blocks</h2>
+        <a [routerLink]="['/blocks' | relativeUrl]" i18n>View all →</a>
+      </header>
+      <app-blocks-list [widget]="true"></app-blocks-list>
+    </section>
+    @if (candidates$ | async; as candidates) {
+      @if (candidates.hasHeight) {
+        <section class="aux-groups">
+          <header>
+            <h2 i18n="@@night.protocol.parentTitle">AuxPoW · Candidate parent heights</h2>
+            <span><span i18n="@@night.protocol.recentSample">Recent OP_CAT blocks</span> · {{candidates.count}}</span>
+          </header>
+          <div class="aux-grid">
+            @for (group of candidates.groups; track group.height) {
+              <details [id]="'aux-group-'+group.height">
+                <summary>
+                  @if (group.height != null) { <b>#{{ group.height | number }}</b> }
+                  @else { <span i18n="@@night.protocol.unreadable">Height unavailable</span> }
+                  <span class="aux-count">{{group.items.length}}</span>
+                  <span class="aux-pixels" aria-hidden="true">
+                    @for (item of group.items; track item.id) { <i></i> }
+                  </span>
+                </summary>
+                <div class="group-work">
+                  <span i18n="@@window600.users">User transactions</span><b>{{(group.transactions | number) ?? '—'}}</b>
+                  <span i18n="@@wave.protocol.groupFees">Block fees</span><b>{{group.fees !== null ? (group.fees | number) + ' sat' : '—'}}</b>
+                  @if (group.items.length > 1 && group.elapsed !== null) {
+                    <span i18n="@@wave.protocol.span">Timestamp span</span><b>{{group.elapsed | number}} s</b>
+                  }
+                </div>
+                @if (group.height !== null) {
+                  <div class="sample-pools">
+                    <div class="sample-label" i18n="@@pool500.attribution">Pool labels · blocks in this group</div>
+                    @for (pool of group.pools; track $index) {
+                      <div class="pool-attribution">
+                        <bdi>@if (pool.label) { {{pool.label}} } @else { <span i18n="@@pool500.anonymous">Unattributed</span> }</bdi>
+                        <span class="pool-n">{{pool.blocks.length}} / {{group.items.length}}</span>
+                        @if (group.pools.length > 1) {
+                          <button type="button" class="pool-pick" (click)="togglePool(group.height,pool.key)"
+                            [attr.aria-pressed]="activePool?.height === group.height && activePool?.key === pool.key"
+                            i18n="@@pool500.filter">Filter links</button>
+                        }
+                      </div>
+                      @if (group.pools.length > 1 && activePool?.height === group.height && activePool?.key === pool.key) {
+                        <div class="pool-subtotal" role="status">
+                          <span i18n="@@pool500.subtotal">Selected blocks</span>
+                          <span><b>{{(pool.transactions | number) ?? '—'}}</b> TX</span>
+                          <b>{{pool.fees === null ? '—' : (pool.fees | number) + ' sat'}}</b>
+                        </div>
+                      }
+                    }
+                  </div>
+                }
+                <div class="aux-children">
+                  @for (item of poolBlocks(group.height,group.pools,group.items); track item.id) {
+                    <a [routerLink]="['/block' | relativeUrl, item.id]" [queryParams]="{ showDetails: true }"
+                      fragment="details" [title]="item.id">#{{item.height | number}} ↗</a>
+                  }
+                </div>
+              </details>
+            }
+          </div>
+          <p class="note" i18n="@@night.protocol.parentCaution">These heights come from parent coinbase scripts. They do not prove that a block was mined or confirmed on Bitcoin.</p>
+        </section>
+      }
+    }
   </div>
 </div>
+
+<ng-template #status let-loading let-reload="reload">
+  <div class="status" role="status">
+    @if (loading) {
+      <span i18n>Loading mining data…</span>
+    } @else {
+      <span i18n>Mining data unavailable.</span>
+      <button type="button" (click)="reload.next()" i18n>Retry</button>
+    }
+  </div>
+</ng-template>

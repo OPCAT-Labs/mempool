@@ -1,3 +1,10 @@
+import { OutputReaderComponent } from './output-reader.component';
+import { StateOwnersComponent } from './state-owners.component';
+import { InputJoinComponent } from './input-join.component';
+import { ByteSpliceComponent } from './byte-splice.component';
+import { PacketLensComponent } from './packet-lens.component';
+import { ByteTapeComponent } from './byte-tape.component';
+import { UtxoTraceComponent } from './utxo-trace.component';
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Routes, RouterModule } from '@angular/router';
@@ -51,6 +58,13 @@ export class TransactionRoutingModule { }
     TransactionExtrasModule,
   ],
   declarations: [
+    OutputReaderComponent,
+    StateOwnersComponent,
+    UtxoTraceComponent,
+    ByteTapeComponent,
+    PacketLensComponent,
+    ByteSpliceComponent,
+    InputJoinComponent,
     TransactionComponent,
     TransactionDetailsComponent,
     AccelerateCheckout,

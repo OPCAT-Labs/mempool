@@ -1,0 +1,155 @@
+@if (packet) {
+  <div class="frame" (keydown.escape)="escape($event, readButton)">
+    <div class="frame-strip">
+      <strong>#{{pos}} · CAT</strong>
+      <a class="frame-file" [routerLink]="['/tx' | relativeUrl, tx.txid]" [queryParams]="{byte:'data-0'}" fragment="bytes">
+        <span i18n="@@block1100.packet">Envelope</span> · vout 0 · {{packet.length / 2 | number}} B ↗
+      </a>
+      @if (state) {
+        <a class="frame-state" [routerLink]="['/tx' | relativeUrl, tx.txid]" [queryParams]="{byte:'data-1'}" fragment="bytes">
+          <span i18n="@@block1100.second">Data</span> · vout 1 · {{state.length / 2 | number}} B ↗
+        </a>
+      }
+      <button #readButton type="button" class="frame-read" [attr.aria-expanded]="!!result" (click)="toggle()">
+        @if (result) { <span i18n="@@block1100.hide">Close</span> }
+        @else if (ribbon) { <span i18n="@@block1200.trace">Check image &amp; inputs</span> }
+        @else { <span i18n="@@block1100.read">Check envelope</span> }
+      </button>
+    </div>
+    @if (result) {
+      <div class="frame-view" role="status">
+        @if (result | async; as item) {
+          @if (item.id !== undefined) {
+            @if (!unavailable && item.file; as file) {
+              @if (ribbon && item.start !== null) {
+                <a class="ribbon-photo" [routerLink]="['/tx' | relativeUrl, tx.txid]" [queryParams]="{byte:item.start}" fragment="bytes"
+                  title="View original image bytes" i18n-title="@@block1200.photo">
+                  <img class="frame-photo" (error)="unavailable = true" (load)="decoded = true" [src]="file.src" [alt]="'CAT721 #' + item.id" [width]="file.size.width" [height]="file.size.height">
+                </a>
+              } @else {
+                <img class="frame-photo" (error)="unavailable = true" (load)="decoded = true" [src]="file.src" [alt]="'CAT721 #' + item.id" [width]="file.size.width" [height]="file.size.height">
+              }
+            }
+            @if (unavailable || !item.file) {
+              <span class="frame-unavailable" i18n="@@block1100.unsupported">No supported image preview.</span>
+            }
+            <strong class="frame-match">CAT721 · #{{item.id}} · <span i18n="@@block1100.match">Envelope matches commitment</span></strong>
+            @if (item.file; as file) {
+              <div class="frame-meta">
+                @if (decoded && !unavailable) {
+                  <a class="frame-save" [href]="file.src"
+                    [download]="tx.txid + '-vout0.' + (file.type === 'image/jpeg' ? 'jpg' : file.type.slice(6))"
+                    i18n="@@block1100.save">Original file ↓</a>
+                }
+                <span class="frame-raster" dir="ltr">{{file.type}} · {{file.size.width}} × {{file.size.height}} · {{file.hex.length / 2 | number}} B</span>
+                @if (item.start !== null) {
+                  <a class="frame-at" [routerLink]="['/tx' | relativeUrl, tx.txid]" [queryParams]="{byte:item.start}" fragment="bytes">
+                    <span i18n="@@block1100.span">File bytes</span> · {{item.start | number}}–{{item.start + file.hex.length / 2 - 1 | number}} ↗
+                  </a>
+                }
+                <span class="frame-overhead"><span i18n="@@block1100.cost">Envelope overhead</span> · {{(packet.length - file.hex.length) / 2 | number}} B</span>
+              </div>
+            }
+            @if (decoded && !unavailable && item.dataAt && item.stateAt && item.prefix && item.commitment && ribbon; as flow) {
+              <section #panel class="ribbon" dir="ltr" (keydown)="navigatePart($event, panel)"
+                aria-label="Image and input references" i18n-aria-label="@@block1200.group">
+                <div class="ribbon-head">
+                  <a [routerLink]="['/tx' | relativeUrl, tx.txid]" [title]="tx.txid">
+                    <b><span i18n="@@block1200.origin">Source</span> #{{pos}}</b><code>{{tx.txid.slice(0, 6)}}…</code>
+                  </a>
+                  <span i18n="@@block1200.linked">Both outputs spent together</span>
+                  <a [routerLink]="['/tx' | relativeUrl, child.txid]" [title]="child.txid">
+                    <b><span i18n="@@block1200.spend">Spend</span> #{{pair.to}}</b><code>{{child.txid.slice(0, 6)}}…</code>
+                  </a>
+                </div>
+                <div class="ribbon-track ribbon-file">
+                  <a class="ribbon-start" [routerLink]="['/tx' | relativeUrl, tx.txid]" [queryParams]="{byte:'data-0'}" fragment="bytes">vout 0</a>
+                  <div class="ribbon-chunks">
+                    <button type="button" class="ribbon-prefix" [attr.aria-pressed]="part === 'prefix'" (click)="part = 'prefix'"><span i18n="@@block1200.prefix">Header</span> <b>{{item.prefix}} B</b></button>
+                    <button type="button" class="ribbon-image" [attr.aria-pressed]="part === 'image'" (click)="part = 'image'"><span i18n="@@block1100.actual">Original file</span> <b>{{item.file.hex.length / 2 | number}} B</b></button>
+                  </div>
+                  <svg aria-hidden="true" class="ribbon-wire" viewBox="0 0 200 34" preserveAspectRatio="none">
+                    <path d="M0 5 H40 C94 5 106 17 160 17 H200"></path>
+                  </svg>
+                  <a class="ribbon-amount" [routerLink]="['/tx' | relativeUrl, tx.txid]"
+                    [queryParams]="{byte:item.values[0]}" fragment="bytes">{{flow.file.out.value | number}} sat</a>
+                  @if (item.refs[0]; as ref) {
+                    <a class="ribbon-end" [routerLink]="['/tx' | relativeUrl, child.txid]" [queryParams]="{byte:ref}" fragment="bytes">vin {{flow.file.vin}}</a>
+                  } @else { <span class="ribbon-end">vin {{flow.file.vin}}</span> }
+                </div>
+                <div class="ribbon-track ribbon-state">
+                  <a class="ribbon-start" [routerLink]="['/tx' | relativeUrl, tx.txid]" [queryParams]="{byte:'data-1'}" fragment="bytes">vout 1</a>
+                  <div class="ribbon-chunks">
+                    <span class="ribbon-info">{{state.length / 2}} B <span i18n="@@block1200.state">Open mint state</span></span>
+                    <button type="button" class="ribbon-commitment" [attr.aria-pressed]="part === 'commitment'" (click)="part = 'commitment'"><span i18n="@@block1100.expected">Commitment</span> <b>32 B</b></button>
+                  </div>
+                  <svg aria-hidden="true" class="ribbon-wire" viewBox="0 0 200 34" preserveAspectRatio="none">
+                    <path d="M0 29 H40 C94 29 106 17 160 17 H200"></path>
+                  </svg>
+                  <a class="ribbon-amount" [routerLink]="['/tx' | relativeUrl, tx.txid]"
+                    [queryParams]="{byte:item.values[1]}" fragment="bytes">{{flow.state.out.value | number}} sat</a>
+                  @if (item.refs[1]; as ref) {
+                    <a class="ribbon-end" [routerLink]="['/tx' | relativeUrl, child.txid]" [queryParams]="{byte:ref}" fragment="bytes">vin {{flow.state.vin}}</a>
+                  } @else { <span class="ribbon-end">vin {{flow.state.vin}}</span> }
+                </div>
+                <div class="ribbon-outcome">
+                  @if (item.others.length) {
+                    <a class="ribbon-extra" [routerLink]="['/tx' | relativeUrl, child.txid]"
+                      [queryParams]="{showFlow:true,trace:'ledger-vin-'+item.others[0]}" fragment="flow">
+                      <span i18n="@@jointBlock1000.other">Other inputs</span> · {{item.others.length}} ↗
+                    </a>
+                  }
+                @if (item.match !== null) {
+                  <div class="ribbon-result">
+                    <span i18n="@@block1200.same">Output with the same local ID</span>
+                    <a class="ribbon-destination" [routerLink]="['/tx' | relativeUrl, child.txid]" [queryParams]="{byte:'data-'+item.match}" fragment="bytes">
+                      <strong>#{{pair.to}} · vout {{item.match}} · CAT721 #{{item.id}} · {{child.vout[item.match].data.length / 2 | number}} B · {{child.vout[item.match].value | number}} sat ↗</strong>
+                    </a>
+                  </div>
+                } @else if (item.refs[0] && item.refs[1]) {
+                  <p class="ribbon-undetermined" i18n="@@block1200.noMatch">Could not confirm a unique CAT721 output with this local ID.</p>
+                }
+                </div>
+                @if (!item.refs[0] || !item.refs[1]) {
+                  <div class="ribbon-refs-missing" i18n="@@block1200.noRefs">Input references match, but byte positions could not be verified.</div>
+                }
+                @if (span(item); as selected) {
+                  <div class="ribbon-detail">
+                    <span class="ribbon-offset">vout {{selected.vout}} · data +{{selected.offset | number}}</span>
+                    <code class="ribbon-hex">{{lead(selected)}}</code>
+                    <a class="ribbon-open" [routerLink]="['/tx' | relativeUrl, tx.txid]" [queryParams]="{byte:selected.start}" fragment="bytes">
+                      #{{pos}} · {{selected.start | number}}–{{selected.end | number}} ↗
+                    </a>
+                    <small i18n="@@jointBlock1000.bounds">Byte ranges in each transaction · zero-based, inclusive</small>
+                  </div>
+                }
+                <div class="ribbon-tip">
+                  @switch (part) {
+                    @case ('prefix') { <span i18n="@@block1200.headerTip">Header includes the CAT marker and media type.</span> }
+                    @case ('image') { <span i18n="@@block1200.imageTip">These bytes form the original image.</span> }
+                    @case ('commitment') { <span i18n="@@block1200.hashTip">SHA-256 covers the header and the image together.</span> }
+                  }
+                </div>
+              </section>
+            }
+          } @else if (item.digest && item.expected) {
+            <span class="frame-conflict" i18n="@@block1100.conflict">The vout 0 envelope does not match the vout 1 commitment.</span>
+          } @else {
+            <span class="frame-invalid" i18n="@@block1100.unchecked">Could not verify this envelope.</span>
+          }
+          @if (item.digest && item.expected) {
+            <details class="frame-sha">
+              <summary>SHA-256 · <span i18n="@@block1100.scope">What was hashed?</span></summary>
+              <div><span i18n="@@block1100.packet">Envelope</span> <code>{{item.digest}}</code></div>
+              <div><span i18n="@@block1100.expected">Commitment</span> <code>{{item.expected}}</code></div>
+              @if (item.file) {
+                <div><span i18n="@@block1100.actual">Original file</span> <code>{{item.file.digest}}</code></div>
+              }
+            </details>
+            <small class="frame-note" i18n="@@block1100.limit">Content check only. Ownership, authenticity and OP_CAT execution are not verified.</small>
+          }
+        } @else { <span i18n="@@block1100.running">Reading outputs…</span> }
+      </div>
+    }
+  </div>
+}

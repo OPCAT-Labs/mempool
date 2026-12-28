@@ -1,0 +1,77 @@
+:host { display: block; min-width: 0; padding: var(--pad); }
+.size-ink { color: var(--mint); }
+.fee-ink { color: var(--gold); }
+.cut-key, .cut-pages {
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted-blue);
+}
+.cut-scale { margin-inline-start: auto; }
+.cut-strip {
+  display: flex;
+  gap: 3px;
+  padding: 4px 0;
+  margin: 8px 0;
+}
+.cut-slot {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted-blue);
+  background: #101f37;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 5px 2px;
+  font: 12px/26px var(--data-font);
+  &:hover, &:focus-visible { background: #213853; color: white; }
+  &.faint:not([aria-pressed=true]) { opacity: .44; }
+  &.ref { box-shadow: inset 0 0 0 2px var(--gold); }
+}
+.cut-tower {
+  height: 90px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  border-bottom: 1px solid var(--rim);
+  background: repeating-linear-gradient(to top, transparent 0 17px, #91bbf218 17px 18px);
+  i {
+    width: min(100%, 50px);
+    background: repeating-linear-gradient(to top, transparent 0 5px, #0a152970 5px 6px) var(--mint);
+    opacity: .76;
+  }
+  &:not(.lower) i, i.positive { min-height: 1px; }
+}
+.lower {
+  transform: scaleY(-1);
+  i { background-color: var(--gold); }
+}
+.cut-slot[aria-pressed=true] {
+  color: white;
+  background: #183456;
+  border-color: #8fc6ff;
+  .cut-label { font-weight: bold; }
+}
+.cut-slot[aria-pressed=true] i, .cut-slot:hover i { opacity: 1; }
+button:not(.cut-slot) {
+  border: 1px solid #39516c;
+  border-radius: 6px;
+  background: #142540;
+  color: #b9d8ff;
+  min-height: 34px;
+  padding: 4px 10px;
+  &:hover { color: white; background: #234366; }
+}
+button:focus-visible { outline: 2px solid #a4d3ff; outline-offset: 1px; }
+.cut-pages {
+  justify-content: center;
+  font-family: var(--data-font);
+  button:not(.cut-slot) { min-width: 42px; font-size: 18px; }
+  button:disabled { opacity: .4; }
+}
+@media (max-width: 759px) {
+  .cut-tower { height: 64px; }
+  .cut-key { gap: 4px 10px; }
+  .cut-pages button:not(.cut-slot) { min-height: 42px; }
+}

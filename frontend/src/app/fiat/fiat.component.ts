@@ -20,7 +20,7 @@ export class FiatComponent implements OnInit, OnDestroy {
   @Input() colorClass = 'green-color';
 
   constructor(
-    private stateService: StateService,
+    protected readonly stateService: StateService,
     private cd: ChangeDetectorRef,
   ) {
     this.currencySubscription = this.stateService.fiatCurrency$.subscribe((fiat) => {

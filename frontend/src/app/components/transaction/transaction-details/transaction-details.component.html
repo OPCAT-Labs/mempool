@@ -26,29 +26,165 @@
       </div>
     }
   </div>
+  @if (totals && !isLoadingTx) {
+    <div class="accounting" [class.long-amounts]="longAmounts">
+      <div><span i18n="@@night.block.totalIn">Input total</span><strong>{{ totals.inputs | number }}</strong> sat</div>
+      <b>−</b>
+      <div><span i18n="@@night.block.totalOut">Output total</span><strong>{{ totals.outputs | number }}</strong> sat</div>
+      <b>=</b>
+      <div><span i18n="@@night.block.difference">Difference</span><strong>{{ totals.fee | number }}</strong> sat</div>
+      @if (fee !== null && totals.fee !== fee) {
+        <span class="text-warning" i18n="@@night.block.feeMismatch">Reported fee differs</span>
+      }
+    </div>
+  }
+  @if (tx && !isLoadingTx && (tx.vout.length || scriptRefs.length)) {
+    <section class="tx-inspector">
+      @if (invalidData.length) {
+        <div class="bad-data text-warning" role="status">
+          <span i18n="@@polish14.tx.badData">Invalid output data</span>
+          @for (index of invalidData; track index) { <span dir="ltr">#{{ index }}</span> }
+        </div>
+      }
+      <div class="switches">
+        @if (!unbroadcasted && tx.txid && tx.vout.length) {
+          <a class="audit-link" [routerLink]="['/tx' | relativeUrl, tx.txid]"
+            [queryParams]="{showFlow:true, trace:'ledger'}" fragment="flow">
+            <span i18n="@@trace600.audit">Check by script</span> <span aria-hidden="true">↘</span>
+          </a>
+        }
+        <button type="button" *ngIf="scriptRefs.length" [attr.aria-expanded]="inspector === 'contracts'"
+          (click)="inspector = inspector === 'contracts' ? null : 'contracts'">
+          <span i18n="@@night.block.contractRefs">Contract references</span> · {{ scriptRefs.length }}
+        </button>
+        <button type="button" class="show-data" *ngIf="payloads.length" [attr.aria-expanded]="inspector === 'data'"
+          (click)="inspector = inspector === 'data' ? null : 'data'">
+          <span i18n="@@night.block.data">Output data</span> · {{ payloads.length }}
+        </button>
+        <button type="button" class="show-flow" *ngIf="movements.length" [attr.aria-expanded]="inspector === 'tokens'"
+          (click)="inspector = inspector === 'tokens' ? null : 'tokens'">
+          <span i18n="@@night.block.flow">CAT20 totals</span> · {{ movements.length }}
+        </button>
+      </div>
+      @if (inspector === 'tokens') {
+        <div class="inspection token-inspection">
+          <p i18n="@@night.block.recognized">Totals include only decoded CAT20 states.</p>
+          @for (item of movements; track item.id) {
+            <div class="token-flow">
+              <a [routerLink]="['/cat20' | relativeUrl, item.id]" [title]="item.id">
+                {{ tokens.get(item.id) }} <small>{{ item.id | shortenString : 16 }}</small>
+              </a>
+              <div><span i18n="@@night.block.input">Input</span> <span class="state-count">× {{ item.spent }}</span><strong>{{ item.incoming }}</strong></div>
+              <div><span i18n="@@night.block.output">Output</span> <span class="state-count">× {{ item.created }}</span><strong>{{ item.outgoing }}</strong></div>
+              @if (item.partial) {
+                <span class="partial text-warning" role="status">
+                  @if (item.conflict) { <span i18n="@@polish14.tx.conflict">Conflicting decimal places</span> }
+                  @else { <span i18n="@@polish14.tx.invalidUnits">Token quantities incomplete</span> }
+                </span>
+              }
+            </div>
+            <button class="show-owners" type="button" [attr.aria-expanded]="ownerId === item.id"
+              (click)="ownerId = ownerId === item.id ? null : item.id">
+              <span i18n="@@polish17.tx.owners">Changes by owner</span> {{ ownerId === item.id ? '↑' : '↓' }}
+            </button>
+            @if (ownerId === item.id) {
+              <app-state-owners [tx]="tx" [tokenId]="item.id" [network]="network" [localOnly]="unbroadcasted || !tx.txid"></app-state-owners>
+            }
+          }
+        </div>
+      }
+      @if (inspector === 'data') {
+        <app-output-reader [source]="payloads" [id]="tx.txid" [network]="network" [localOnly]="unbroadcasted || !tx.txid"
+          [layoutEnabled]="!isCached && network !== 'liquid' && network !== 'liquidtestnet'"></app-output-reader>
+      }
+      @if (inspector === 'contracts') {
+        <button type="button" class="outpoints" [attr.aria-pressed]="showOutpoints" (click)="showOutpoints = !showOutpoints">
+          @if (showOutpoints) { <span i18n="@@night.block.byScripts">Show scripts</span> }
+          @else { <span i18n="@@night.block.byRefs">Show outpoints</span> }
+        </button>
+        <div class="inspection">
+          @for (ref of scriptRefs; track $index) {
+            <div class="script-ref">
+              @if (ref.prev && validEndpoint(ref.prev.txid, ref.prev.vout, tx.txid)) {
+                <a class="prev" [title]="ref.prev.txid + ':' + ref.prev.vout"
+                  [routerLink]="['/tx' | relativeUrl, ref.prev.txid]" [fragment]="'vout=' + ref.prev.vout">
+                  <span i18n="@@night.block.input">Input</span> #{{ ref.index }} ↗
+                </a>
+              } @else if (ref.prev) {
+                <span><span i18n="@@night.block.input">Input</span> #{{ ref.index }}</span>
+              } @else if (tx.txid && !unbroadcasted) {
+                <a class="trace-output" [routerLink]="['/tx' | relativeUrl, tx.txid]"
+                  [queryParams]="{showFlow:true,trace:'vout-' + ref.index}" fragment="flow">
+                  <span i18n="@@polish14.tx.traceOut">Trace output</span> #{{ ref.index }} ↘
+                </a>
+              } @else {
+                <span><span i18n="@@night.block.output">Output</span> #{{ ref.index }}</span>
+              }
+              @if (showOutpoints && ref.prev && !validEndpoint(ref.prev.txid, ref.prev.vout, tx.txid)) {
+                <span class="reference">—</span>
+              } @else if (showOutpoints) {
+                <div class="reference">
+                  <code>{{ ref.prev ? ref.prev.txid + ':' + ref.prev.vout : tx.txid + ':' + ref.index }}</code>
+                  <app-clipboard [text]="ref.prev ? ref.prev.txid + ':' + ref.prev.vout : tx.txid + ':' + ref.index"></app-clipboard>
+                </div>
+              } @else if (ref.output.scriptpubkey_address) {
+                <a class="script" [routerLink]="['/contract' | relativeUrl, ref.output.scriptpubkey_address]" [title]="ref.output.scriptpubkey_address">{{ ref.output.scriptpubkey_address | shortenString : 28 }}</a>
+              } @else { <span>—</span> }
+              <span>{{ (validSat(ref.output.value) | number) ?? '—' }} sat</span>
+            </div>
+          }
+        </div>
+      }
+    </section>
+  }
 </div>
 
 <ng-template #detailsLeft>
   @if (tx?.status?.confirmed) {
     <ng-container *ngTemplateOutlet="timestampRow"></ng-container>
+    @if (tx.status.block_height != null) {
+      <tr>
+        <td i18n>Block</td>
+        <td><a [routerLink]="['/block' | relativeUrl, tx.status.block_hash || tx.status.block_height]">#{{tx.status.block_height | number}}</a></td>
+      </tr>
+    }
     <ng-container *ngTemplateOutlet="confirmedAfterRow"></ng-container>
   } @else {
     <ng-container *ngTemplateOutlet="firstSeenRow"></ng-container>
-    <ng-container *ngTemplateOutlet="etaRow"></ng-container>
+    @if (tx && !unbroadcasted) {
+      <tr><td i18n>Status</td><td i18n>Awaiting confirmation</td></tr>
+    }
   }
-  @if (tx?.status?.confirmed) {
+  @if (tx?.status?.confirmed && !systemRecord) {
     <ng-container *ngTemplateOutlet="auditRow"></ng-container>
   }
-  <ng-container *ngTemplateOutlet="gogglesRow"></ng-container>
+  @if (!isLoadingTx && tx) {
+    <tr><td i18n>Inputs / outputs</td><td>{{tx.vin.length | number}} / {{tx.vout.length | number}}</td></tr>
+    @if (contractInputs || contractOutputs) {
+      <tr><td i18n>Contract UTXOs</td><td i18n>{{contractInputs}} spent · {{contractOutputs}} created</td></tr>
+    }
+    @if (tokens.size) {
+      <tr><td i18n>CAT20 assets</td><td class="wrap-cell">
+        @for (token of tokens | keyvalue; track token.key) {
+          <a class="asset-name" [title]="token.key" [routerLink]="['/cat20' | relativeUrl, token.key]">{{token.value}}@if (sameSymbol.has(token.value)) {
+            <small dir="ltr">{{ token.key | shortenString : 14 }}</small>
+          }</a>
+        }
+      </td></tr>
+    }
+  }
 </ng-template>
 
 <ng-template #detailsRight>
   <ng-container *ngTemplateOutlet="feeRow"></ng-container>
-  <ng-container *ngTemplateOutlet="feeRateRow"></ng-container>
-  @if (!isLoadingTx && !tx?.status?.confirmed && isAcceleration && ((cpfpInfo && hasEffectiveFeeRate) || accelerationInfo)) {
-    <ng-container *ngTemplateOutlet="acceleratingRow"></ng-container>
-  } @else {
-    <ng-container *ngTemplateOutlet="effectiveRateRow"></ng-container>
+  @if (!systemRecord) {
+    <ng-container *ngTemplateOutlet="feeRateRow"></ng-container>
+  }
+  @if (!isLoadingTx && tx) {
+    <tr><td i18n>Size</td><td>{{tx.size | number}} B</td></tr>
+    @if (dataOutputs) {
+      <tr><td i18n>Output data</td><td>{{dataBytes | number}} B <span class="symbol">· {{dataOutputs}} / {{tx.vout.length}}</span></td></tr>
+    }
   }
   @if (tx?.status?.confirmed) {
     <ng-container *ngTemplateOutlet="minerRow"></ng-container>
@@ -100,14 +236,12 @@
 <ng-template #auditRow>
   @if (network === '') {
     @if (!isLoadingTx) {
-      @if (auditStatus) {
+      @if (auditStatus && !auditStatus.coinbase) {
         <tr>
           <td class="td-width" i18n="block.toggle-audit|Toggle Audit">Audit</td>
           <td class="wrap-cell">
             <ng-container>
-              @if (auditStatus.coinbase) {
-                <span class="badge badge-primary mr-1" i18n="transactions-list.coinbase">Coinbase</span>
-              } @else if (auditStatus.expected) {
+              @if (auditStatus.expected) {
                 <span class="badge badge-success mr-1" i18n-ngbTooltip="Expected in block tooltip" ngbTooltip="This transaction was projected to be included in the block" placement="bottom" i18n="tx-features.tag.expected|Expected in Block">Expected in Block</span>
               } @else if (auditStatus.seen) {
                 <span class="badge badge-success mr-1" i18n-ngbTooltip="Seen in mempool tooltip" ngbTooltip="This transaction was seen in the mempool prior to mining" placement="bottom" i18n="tx-features.tag.seen|Seen in Mempool">Seen in Mempool</span>
@@ -133,73 +267,20 @@
   }
 </ng-template>
 
-<ng-template #etaRow>
-  @if (!isLoadingTx) {
-    @if (!replaced && !isCached && !unbroadcasted) {
-      <tr>
-        <td class="td-width align-items-center align-middle" i18n="transaction.eta|Transaction ETA">ETA</td>
-        <td>
-          <ng-container *ngIf="(ETA$ | async) as eta; else etaSkeleton">
-            @if (network === 'liquid' || network === 'liquidtestnet') {
-              <app-time kind="until" [time]="eta.time" [fastRender]="false" [fixedRender]="true"></app-time>
-            } @else {
-              <span [class]="(!tx?.acceleration && acceleratorAvailable && accelerateCtaType === 'button' && !showAccelerationSummary && notAcceleratedOnLoad) ? 'etaDeepMempool d-flex justify-content-between' : ''">
-                @if (eta.blocks >= 7) {
-                  <span i18n="transaction.eta.not-any-time-soon|Transaction ETA mot any time soon">Not any time soon</span>
-                } @else {
-                  <app-time kind="until" [time]="eta.time" [fastRender]="false" [fixedRender]="true"></app-time>
-                }
-                @if (!tx?.acceleration && acceleratorAvailable && accelerateCtaType === 'button' && !showAccelerationSummary && notAcceleratedOnLoad) {
-                  <div class="d-flex accelerate">
-                    <a class="btn btn-sm accelerateDeepMempool btn-small-height" [class.disabled]="!eligibleForAcceleration" i18n="transaction.accelerate|Accelerate button label" (click)="onAccelerateClicked()">Accelerate</a>
-                    <a *ngIf="!eligibleForAcceleration" href="https://mempool.space/accelerator#why-cant-accelerate" target="_blank" class="info-badges ml-1" i18n-ngbTooltip="Mempool Accelerator&reg; tooltip" ngbTooltip="This transaction cannot be accelerated">
-                        <fa-icon [icon]="['fas', 'info-circle']" [fixedWidth]="true"></fa-icon>
-                    </a>
-                  </div>
-                }
-              </span>
-            }
-          </ng-container>
-          <ng-template #etaSkeleton>
-            <span class="skeleton-loader"></span>
-          </ng-template>
-        </td>
-      </tr>
-    }
-  } @else if (!unbroadcasted){
-    <ng-container *ngTemplateOutlet="skeletonDetailsRow"></ng-container>
-  }
-</ng-template>
-
-<ng-template #gogglesRow>
-  @if (!isLoadingTx) {
-    @if (isAcceleration || filters.length) {
-      <tr>
-        <td class="td-width">
-          <span class="goggles-icon"><app-svg-images name="goggles" width="100%" height="100%"></app-svg-images></span>
-        </td>
-        <td class="wrap-cell">
-          @if (isAcceleration) {
-            <span class="badge badge-accelerated mr-1" i18n="transaction.audit.accelerated">Accelerated</span>
-          }
-          <ng-container *ngFor="let filter of filters;">
-            <span class="badge badge-primary filter-tag mr-1">{{ filter.label }}</span>
-          </ng-container>
-        </td>
-      </tr>
-    }
-  }
-</ng-template>
-
 <ng-template #feeRow>
   @if (!isLoadingTx) {
     <tr>
       <td class="td-width" i18n="transaction.fee|Transaction fee">Fee</td>
-      <td class="text-wrap">{{ (tx.fee | number) ?? '-' }} <span class="symbol" i18n="shared.sats">sats</span>
-        @if (isAcceleration && accelerationInfo?.bidBoost ?? tx.feeDelta > 0) {
-          <span class="oobFees" i18n-ngbTooltip="Acceleration Fees" ngbTooltip="Acceleration fees paid out-of-band"> +{{ accelerationInfo?.bidBoost ?? tx.feeDelta | number }} </span><span class="symbol" i18n="shared.sats">sats</span>
-        }
-        <span class="fiat"><app-fiat *ngIf="tx.fee >= 0" [blockConversion]="tx.price" [value]="tx.fee + (isAcceleration ? ((accelerationInfo?.bidBoost ?? tx.feeDelta) || 0) : 0)"></app-fiat></span>
+      <td class="text-wrap">
+        @if (systemRecord) {
+          <span i18n="@@opcat.noUserFee">Not applicable to system records</span>
+        } @else if (fee !== null) {
+          {{ fee | number }} <span class="symbol" i18n="shared.sats">sats</span>
+          @if (isAcceleration && (accelerationInfo?.bidBoost ?? tx.feeDelta) > 0) {
+            <span class="oobFees" i18n-ngbTooltip="Acceleration Fees" ngbTooltip="Acceleration fees paid out-of-band"> +{{ accelerationInfo?.bidBoost ?? tx.feeDelta | number }} </span><span class="symbol" i18n="shared.sats">sats</span>
+          }
+          <span class="fiat"><app-fiat digitsInfo="1.2-6" [blockConversion]="tx.price" [value]="fee + (isAcceleration ? ((accelerationInfo?.bidBoost ?? tx.feeDelta) || 0) : 0)"></app-fiat></span>
+        } @else { — }
       </td>
     </tr>
   } @else {
@@ -212,57 +293,15 @@
     <tr>
       <td i18n="transaction.fee-rate|Transaction fee rate">Fee rate</td>
       <td>
-        <app-fee-rate [fee]="tx.feePerVsize"></app-fee-rate>
-        @if (tx?.status?.confirmed && tx.fee && !hasEffectiveFeeRate && !accelerationInfo) {
-          &nbsp;
-          <app-tx-fee-rating [tx]="tx"></app-tx-fee-rating>
-        }
+        @if (rate !== null) {
+          @if (rate > 0 && rate < 0.00001) { &lt;{{ 0.00001 | number:'1.5-5' }} }
+          @else { {{rate | number:'1.3-5'}} } <span class="symbol">sat/B</span> }
+        @else { — }
       </td>
     </tr>
   } @else {
     <ng-container *ngTemplateOutlet="skeletonDetailsRow"></ng-container>
   }
-</ng-template>
-
-<ng-template #effectiveRateRow>
-  @if (!isLoadingTx) {
-    @if ((cpfpInfo && hasEffectiveFeeRate) || (accelerationInfo && isAcceleration)) {
-      <tr>
-        @if (isAcceleration) {
-          <td i18n="transaction.accelerated-fee-rate|Accelerated transaction fee rate">Accelerated fee rate</td>
-        } @else {
-          <td i18n="transaction.effective-fee-rate|Effective transaction fee rate">Effective fee rate</td>
-        }
-        <td>
-          <div class="effective-fee-container">
-            @if (accelerationInfo?.acceleratedFeeRate && (!tx.effectiveFeePerVsize || accelerationInfo.acceleratedFeeRate >= tx.effectiveFeePerVsize || tx.acceleration)) {
-              <app-fee-rate [class.oobFees]="isAcceleration" [fee]="accelerationInfo.acceleratedFeeRate"></app-fee-rate>
-            } @else {
-              <app-fee-rate [class.oobFees]="isAcceleration" [fee]="tx.effectiveFeePerVsize"></app-fee-rate>
-            }
-
-            @if (tx?.status?.confirmed && !tx.acceleration && !accelerationInfo && tx.fee && tx.effectiveFeePerVsize) {
-              <app-tx-fee-rating class="ml-2 mr-2 effective-fee-rating" [tx]="tx"></app-tx-fee-rating>
-            }
-          </div>
-          @if (hasCpfp) {
-            <button type="button" class="btn btn-outline-info btn-sm btn-small-height float-right" (click)="toggleCpfp()">CPFP</button>
-          }
-        </td>
-      </tr>
-    }
-  } @else {
-    <ng-container *ngTemplateOutlet="skeletonDetailsRow"></ng-container>
-  }
-</ng-template>
-
-<ng-template #acceleratingRow>
-  <tr>
-    <td rowspan="2" colspan="2" style="padding: 0;">
-      <app-active-acceleration-box [acceleratedBy]="tx.acceleratedBy" [effectiveFeeRate]="tx.effectiveFeePerVsize" [accelerationInfo]="accelerationInfo" [miningStats]="miningStats" [hasCpfp]="hasCpfp" (toggleCpfp)="toggleCpfp()" [chartPositionLeft]="isMobile"></app-active-acceleration-box>
-    </td>
-  </tr>
-  <tr></tr>
 </ng-template>
 
 <ng-template #minerRow>
@@ -272,7 +311,7 @@
         <td class="td-width" i18n="block.miner">Miner</td>
         @if (pool) {
           <td class="wrap-cell">
-            <a placement="bottom" [routerLink]="['/mining/pool' | relativeUrl, pool.slug]" class="badge" style="color: #FFF;padding:0;">
+            <a placement="bottom" [routerLink]="['/mining/pool' | relativeUrl, pool.slug]" class="badge" style="padding:0;">
               <span class="miner-name" *ngIf="pool.minerNames?.length > 1 && pool.minerNames[1] != ''">
                 @if (pool.minerNames[1].length > 16) {
                   {{ pool.minerNames[1].slice(0, 15) }}…
@@ -280,14 +319,12 @@
                   {{ pool.minerNames[1] }}
                 }
               </span>
-              <img class="pool-logo" [src]="'/resources/mining-pools/' + pool.slug + '.svg'" onError="this.src = '/resources/mining-pools/default.svg'" [alt]="'Logo of ' + pool.name + ' mining pool'">
+              <img class="pool-logo" [src]="'/resources/mining-pools/' + pool.slug + '.svg'" onError="this.onerror=null;this.src = '/resources/mining-pools/default.svg'" [alt]="'Logo of ' + pool.name + ' mining pool'">
               {{ pool.name }}
             </a>
           </td>
         } @else {
-          <td>
-            <span class="skeleton-loader"></span>
-          </td>
+          <td>—</td>
         }
       </tr>
     } @else {

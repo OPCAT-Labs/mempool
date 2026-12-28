@@ -11,6 +11,9 @@ export class RelativeUrlPipe implements PipeTransform {
   ) { }
 
   transform(value: string, swapNetwork?: string): string {
+    if (this.stateService.networkPrefix && value.startsWith('/api/')) {
+      return this.stateService.networkPrefix + value;
+    }
     let network = swapNetwork || this.stateService.network;
     if (network === 'mainnet' || network === this.stateService.env.ROOT_NETWORK) { 
       network = '';

@@ -1,13 +1,18 @@
+import { SvgArtworkComponent } from './svg-artwork.component';
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 
 @Component({
   selector: 'app-svg-images',
-  templateUrl: './svg-images.component.html',
-  styleUrls: ['./svg-images.component.scss'],
+  standalone: true,
+  imports: [SvgArtworkComponent],
+  // The inline illustrations for legacy screens are not used on the explorer home page.
+  template: `@defer (on immediate) {
+    <app-svg-artwork [name]="name" [width]="width" [height]="height" [viewBox]="viewBox"
+      [class]="class" [style]="style" [fill]="fill"></app-svg-artwork>
+  }`,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SvgImagesComponent {
-  randomId = Math.floor(Math.random() * 10000);
   @Input() name: string;
   @Input() class: string;
   @Input() style: string;

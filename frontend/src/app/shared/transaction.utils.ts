@@ -13,7 +13,8 @@ import {
 import { StateService } from '@app/services/state.service';
 import { hash, Hash } from './sha256';
 import { AddressType } from './address-utils';
-import crypto from 'crypto-js';
+import sha256 from 'crypto-js/sha256';
+import Hex from 'crypto-js/enc-hex';
 
 // Bitcoin Core default policy settings
 const MAX_STANDARD_TX_WEIGHT = 400_000;
@@ -2111,8 +2112,8 @@ export function convertTransactions(transactions: Transaction[]): void {
   transactions.forEach((transaction) => {
     transaction.vout.forEach((vout) => {
       if (!vout.scriptpubkey_address) {
-        vout.scriptpubkey_address = crypto.enc.Hex.stringify(
-          crypto.SHA256(crypto.enc.Hex.parse(vout.scriptpubkey))
+        vout.scriptpubkey_address = Hex.stringify(
+          sha256(Hex.parse(vout.scriptpubkey))
         );
       }
       vout.scriptpubkey_type = translateScriptPubKeyType(
@@ -2121,8 +2122,8 @@ export function convertTransactions(transactions: Transaction[]): void {
     });
     transaction.vin.forEach((vin) => {
       if (vin.prevout && !vin.prevout.scriptpubkey_address) {
-        vin.prevout.scriptpubkey_address = crypto.enc.Hex.stringify(
-          crypto.SHA256(crypto.enc.Hex.parse(vin.prevout.scriptpubkey))
+        vin.prevout.scriptpubkey_address = Hex.stringify(
+          sha256(Hex.parse(vin.prevout.scriptpubkey))
         );
         vin.prevout.scriptpubkey_type = translateScriptPubKeyType(
           vin.prevout.scriptpubkey_type

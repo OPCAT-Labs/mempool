@@ -1,0 +1,141 @@
+<details class="payload-box" [open]="!!target">
+  <summary class="payload-summary">
+    <span i18n="@@payload900.title">Output data</span>
+    <span class="payload-count">{{rows.length | number}} / {{order.length - 1 | number}} TX</span>
+    @if (rows.length) { <strong class="payload-size">{{bytes | number}} B</strong> }
+    @if (markerCount) {
+      <span class="payload-mark-count"><span i18n="@@block1100.marks">NFT markers loaded</span> · {{markerCount | number}}</span>
+    }
+  </summary>
+  <div class="payload-body">
+    <span i18n="@@payload900.note">Loaded user transactions only · excludes lengths and locking scripts</span>
+    @if (rows.length) {
+      <div class="payload-more" [attr.aria-busy]="loading">
+        <span class="payload-range" dir="ltr" role="status">#{{rows[0].pos}}–#{{end-1}}</span>
+        @if (rows.length === order.length - 1) {
+          <span class="payload-complete payload-ink" role="status" i18n="@@payload900.complete">All user transactions counted</span>
+        } @else {
+          <span class="payload-remaining"><span i18n="@@payload900.remaining">Not counted yet</span> · {{order.length - 1 - rows.length | number}} TX</span>
+        }
+        @if (previous >= 0) {
+          <button type="button" class="payload-prev" [disabled]="loading" (click)="load(previous)" i18n="@@payload900.prev">Read previous page</button>
+        }
+        @if (end < order.length) {
+          <button type="button" class="payload-next" [disabled]="loading" (click)="load(end)" i18n="@@payload900.next">Read next page</button>
+        }
+      </div>
+    }
+    @if (total) {
+      <div class="payload-meter" aria-hidden="true" dir="ltr">
+        <i [style.width.%]="100 * bytes / total"></i>
+        <i [style.width.%]="100 * locks / total"></i>
+      </div>
+      <div class="payload-facts">
+        <div><span i18n="@@payload900.title">Output data</span><b>{{bytes | number}} B</b>{{bytes / total | percent:'1.1-2'}}</div>
+        <div class="payload-locks"><span i18n="@@payload900.locks">Locking scripts</span><b>{{locks | number}} B</b>{{locks / total | percent:'1.1-2'}}</div>
+        <div class="payload-other"><span i18n="@@payload900.other">Inputs &amp; structure</span><b>{{total - bytes - locks | number}} B</b></div>
+        <div class="payload-overall"><span i18n="@@payload900.total">Transaction bytes</span><b>{{total | number}} B</b></div>
+      </div>
+    }
+    @if (rows.length) {
+      <span i18n="@@payload900.byTx">Data bytes by transaction · block order</span>
+      <div class="payload-filter">
+        <button type="button" [attr.aria-pressed]="band===-1" (click)="filterBy(-1)" i18n="@@payload900.all">All loaded</button>
+        @for (b of bands; track b.index) {
+          @if (b.count) {
+            <button type="button" [attr.data-band]="b.index" [attr.aria-pressed]="band===b.index" (click)="filterBy(b.index)">
+              {{b.label}} · {{b.count | number}}
+            </button>
+          }
+        }
+        <button type="button" class="payload-largest" (click)="largest()" i18n="@@payload900.peak">Largest in filter</button>
+        @if (marked.length) {
+          <button type="button" class="payload-jump" (click)="nextMarked()">
+            <span i18n="@@block1100.find">Find NFT markers</span> · {{marked.length | number}} ↓
+          </button>
+        }
+        <button type="button" class="payload-export" (click)="exportRows()" i18n="@@payload900.export">Export filtered · CSV</button>
+        @if (band >= 0) {
+          <span class="payload-picked" role="status">{{matches.length | number}} TX · {{filtered | number}} B</span>
+        }
+      </div>
+      <div class="payload-rail" dir="ltr">
+        @for (row of matches; track row.pos) {
+          <button type="button" class="payload-cell" (keydown)="move($event,row)"
+            [attr.aria-label]="'#'+row.pos+' · data '+row.bytes+' B'" [attr.tabindex]="row===(chosen || matches[0]) ? 0 : -1" [attr.data-payload]="row.pos" [attr.aria-pressed]="row === chosen" (click)="select(row)">
+            #{{row.pos}}
+            @if (row.marked) { <small class="payload-mark" i18n-title="@@block1100.marker" title="NFT marker · unchecked">NFT ?</small> }
+            <span><i [style.height.%]="100 * row.bytes / peak"></i></span>
+            <b>{{row.bytes | number}}</b>
+          </button>
+        }
+      </div>
+      @if (missing) {
+        <div class="payload-missing payload-error" role="alert" i18n="@@payload900.missing">No data at this position. Choose a transaction above.</div>
+      }
+      @if (chosen; as tx) {
+        <div class="payload-chosen">
+          <strong>#{{tx.pos}}</strong>
+          <a [routerLink]="['/tx' | relativeUrl,tx.id]" [title]="tx.id">{{tx.id.slice(0,10)}}…{{tx.id.slice(-6)}} ↗</a>
+          <span>{{tx.tx.size | number}} B</span>
+          <span class="payload-ink">data · {{tx.bytes | number}} B</span>
+          <span class="payload-lock">scriptPubKey · {{tx.locks | number}} B</span>
+        </div>
+        @if (tx.marked) {
+          <app-block-frame [tx]="tx.tx" [pos]="tx.pos"></app-block-frame>
+        }
+        @if (preview) {
+          <div class="payload-preview">
+            <span>vout {{point}} · HEX</span>
+            @if (selectedPart; as part) {
+              <span><span i18n="@@payload900.span">Byte range</span> <b class="payload-span" dir="ltr">{{part.start | number}}–{{part.start+part.size-1 | number}}</b></span>
+              @if (part.size > 16) { <span i18n="@@payload900.prefix">First 16 bytes</span> }
+            }
+            <code class="payload-hex" dir="ltr">{{preview}}</code>
+          </div>
+        }
+        @if (parts.length) {
+          <div class="payload-head">
+            <span>vout</span><span>data</span><span>scriptPubKey</span>
+            <span i18n="@@payload900.offset">Byte offset · from 0</span>
+          </div>
+        }
+        <div class="payload-outs">
+          @for (part of parts; track part.index) {
+            <div class="payload-out" [class.pointed]="point===part.index">
+              <a class="payload-pin" [href]="location.prepareExternalUrl(('/block' | relativeUrl)+'/'+hash+'?data='+tx.pos+':'+part.index)" (click)="pointTo($event,part.index)"
+                [attr.aria-current]="point===part.index ? 'location' : null" i18n-title="@@payload900.pin" title="Link to this output">
+                <strong>vout {{part.index}}</strong> #
+              </a>
+              <span class="payload-ink">{{part.size | number}} B</span>
+              @if (scripts.get(part.index); as script) {
+                <a class="payload-lock" [routerLink]="['/tx' | relativeUrl,tx.id]" [queryParams]="{byte:script.start}" fragment="bytes"
+                  [title]="'scriptPubKey · byte '+script.start">{{script.size | number}} B</a>
+              } @else {
+                <span class="payload-lock">0 B</span>
+              }
+              <a class="payload-byte" [routerLink]="['/tx' | relativeUrl,tx.id]" [queryParams]="{byte:part.start}" fragment="bytes">
+                {{part.start | number}} ↗
+              </a>
+            </div>
+          } @empty {
+            @if (tx.bytes) {
+              <span i18n="@@payload900.limit">Too many fields for individual offsets.</span>
+            } @else {
+              <span i18n="@@payload900.empty">No output data in this transaction.</span>
+            }
+          }
+        </div>
+      }
+    }
+    @if (failed) {
+      <div class="payload-error" role="alert">
+        @if (unreadable) { <span i18n="@@payload900.network">Page unavailable. Previous totals retained.</span> }
+        @else { <span i18n="@@payload900.error">Page could not be verified. Its totals are excluded.</span> }
+        @if (retryAt !== null) {
+          <button type="button" class="payload-retry" (click)="load(retryAt)"><span i18n="@@payload900.retry">Retry from</span> #{{retryAt}}</button>
+        }
+      </div>
+    }
+  </div>
+</details>

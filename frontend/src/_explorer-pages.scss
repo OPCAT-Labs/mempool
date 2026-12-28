@@ -1,0 +1,172 @@
+// Scope the explorer palette to routed detail pages, including lazy-loaded views.
+app-master-page main:not(.overview) {
+  --bg: #090e1c;
+  --box-bg: #10192c;
+  --stat-box-bg: #152139;
+  --active-bg: #152139;
+  --hover-bg: #1a2a47;
+  --alert-bg: #172b48;
+  --border-color: #26354f;
+  --fg: #edf3ff;
+  --title-fg: var(--fg);
+  --main-text-color: var(--fg);
+  --text-muted: #92a5c4;
+  --transparent-fg: var(--text-muted);
+  --icon: var(--text-muted);
+  --grey: var(--text-muted);
+  --link-color: #7bb1ff;
+  --link-hover-color: #b3d2ff;
+  --primary: #305fcc;
+  --secondary: var(--active-bg);
+  --tertiary: var(--primary);
+  --info: var(--link-color);
+  --success: #64e3cf;
+  --green: var(--success);
+  --yellow: #ffae55;
+  --skeleton-bg: var(--active-bg);
+  --skeleton-bg-light: var(--border-color);
+  --fade-out-box-bg-start: #10192c00;
+  --fade-out-box-bg-end: var(--box-bg);
+  --data-font: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  color-scheme: dark;
+  color: var(--fg);
+  background: var(--bg);
+  font-family: Inter, system-ui, sans-serif;
+
+  :is(.card, .box, .list-panel, .mining .panels > section, .block-page > .summary, .map-panel, .holdings, .asset-panel, app-cat20-token .panel, .dropdown-menu, app-clipboard .copied-message) {
+    background: var(--box-bg);
+    color: var(--fg);
+    border-color: var(--border-color);
+    border-radius: 10px;
+    box-shadow: none;
+  }
+
+  :is(.table, .block-page, .block-list, .address-page, .map-panel h2, .block-list .pool a, .block-page .sizes .tx-link span:last-child, .identifier, .collection-details dd, .token-amount, .dropdown-item, pre) {
+    color: var(--fg);
+  }
+
+  :is(.table td, .table th, .nav-tabs, hr, .block-list td, .metrics, .metrics > div, .sizes, #details, .toggle-btns, .balance-tabs-wrapper, .assets th, .assets td, app-cat20-token dl > div, app-mempool-block .fields) {
+    border-color: var(--border-color);
+  }
+
+  :is(.block-list th, .assets th, .native-assets .asset-panel .asset-grid thead th, .mining .pools th, .holders th, app-mempool-block .fields:first-child) {
+    background: var(--active-bg);
+    color: var(--text-muted);
+  }
+
+  .badge-success, .btn-success { color: var(--success); background: #133835; border-color: #23544e; }
+  .text-muted { color: var(--text-muted) !important; }
+  .text-success { color: var(--success) !important; }
+  .text-info { color: var(--info) !important; }
+  .text-warning { color: var(--yellow) !important; }
+  .alert-mempool { color: var(--link-hover-color); }
+  :is(.btn-secondary, .btn-outline-primary, .btn-outline-info, .btn-outline-secondary, .page-link, .nav-tabs .nav-link.active, .stepper a) {
+    color: var(--link-color);
+    background: var(--active-bg);
+    border-color: var(--border-color);
+  }
+
+  :is(.btn-secondary, .btn-outline-primary, .btn-outline-info, .btn-outline-secondary, .page-link, .stepper a):hover,
+  .dropdown-item:is(:hover, :focus, .selected, .active) {
+    background: var(--hover-bg);
+    color: var(--link-hover-color);
+  }
+
+  .page-item.active .page-link, .asset-panel .page-footer nav a[aria-current] {
+    background: var(--primary);
+    color: white;
+    border-color: var(--primary);
+  }
+
+  .page-item.disabled .page-link, .stepper a[aria-disabled=true] {
+    color: #788ba9;
+    background: var(--box-bg);
+    border-color: var(--border-color);
+  }
+
+  .form-control:not([role=combobox]), .custom-select {
+    background-color: var(--bg);
+    color: var(--fg);
+    border-color: var(--border-color);
+    &::placeholder { color: var(--text-muted); }
+    &:focus { border-color: var(--link-color); }
+  }
+
+  .input-group-text {
+    background: var(--active-bg) !important;
+    border-color: var(--border-color) !important;
+    color: var(--fg);
+  }
+  app-clipboard .btn-link path { fill: var(--icon); }
+  app-clipboard .btn-link:hover path { fill: var(--link-color); }
+
+  // Blocks, addresses and pending transactions.
+  :is(.block-list header span, .block-list td span, .block-list td small, .block-list td.date, .block-page dt, .block-page .muted, .metrics small, .map-key, .filters, .balance-tabs-wrapper button, .account-stats dt, .account-stats small, .asset-header span:last-child, .assets small, .address-page .notice, .address-page .inactive, app-transaction-details .table.table-striped td:first-child, app-mempool-block p, app-mempool-block .summary span) {
+    color: var(--text-muted);
+  }
+  :is(.block-list header a, .block-list.widget .pool small, .sizes-title button, .details-toggle, .qr button, .balance-tabs-wrapper button:is(:hover, [aria-pressed=true])) {
+    color: var(--link-color);
+  }
+  .balance-tabs-wrapper button[aria-pressed=true] { border-color: var(--link-color); }
+  .block-list .proof a { color: var(--text-muted); background: var(--active-bg); }
+  :is(.filters, .transaction-tabs-wrapper) button[aria-pressed=false] {
+    color: var(--text-muted);
+    background: var(--box-bg);
+    border-color: var(--border-color);
+  }
+  :is(.block-list .proof a.auxpow, .block-page .auxpow, .address-tag, .protocol, .token-tag),
+  .container :is(.filters, .transaction-tabs-wrapper) button[type=button]:is(:hover, [aria-pressed=true]) {
+    background: var(--alert-bg);
+    color: var(--link-color);
+    border-color: #33578c;
+  }
+
+  :is(.block-list tr:hover, .sizes-title button:hover, .details-toggle:hover, .details-toggle[aria-expanded=true], .asset-row:hover, .expanded, .collection-details, .page-footer a:hover) {
+    background: var(--hover-bg);
+  }
+  .tx-link .bar { background: var(--border-color); }
+  .qr .dropdown-menu { background: white; }
+
+  :is(.block-list td.numeric, .block-list .height a, .metrics dd, .account-stats dd, .token-amount, .asset-grid .asset-row td, .holders td, app-mempool-block .fields:not(:first-child)) {
+    font-family: var(--data-font);
+  }
+
+  // Native token and collection panels, including inline transaction assets.
+  app-native-assets, app-cat20-token {
+    --muted: var(--text-muted);
+    --line: var(--border-color);
+    --accent: var(--link-color);
+    color: var(--fg);
+  }
+
+  .asset-panel .asset-tabs .count:not(:empty) { background: var(--border-color); }
+  .asset-panel .asset-tabs a[aria-current] .count:not(:empty) { background: var(--alert-bg); }
+  .page-footer nav a:not([aria-current]) { color: var(--text-muted); }
+  .cat20-token-card { background: var(--active-bg); border-color: var(--border-color); }
+  .token-tag.minter-tag { color: var(--yellow); background: #382b24; }
+
+  .mining {
+    :is(.intro, .caption, .axis, .note, .status, .value small, .breakdown, .periods button, .high, .low) {
+      color: var(--text-muted);
+    }
+    .value, .breakdown strong, .caption b {
+      color: var(--fg);
+      font-family: var(--data-font);
+    }
+    .pools td, .plot { border-color: var(--border-color); }
+    .plot {
+      background-image: linear-gradient(var(--border-color), var(--border-color));
+      polyline { stroke: var(--link-color); }
+    }
+    .bars .chosen span { background: var(--success); }
+    .periods { background: var(--bg); }
+    .pools .periods button:is(:hover, [aria-pressed=true]) {
+      color: var(--link-color);
+      background: var(--hover-bg);
+      box-shadow: none;
+    }
+    .distribution, .breakdown div:not(:first-child):last-child span::before { background: #354a71; }
+    .status button { color: var(--link-color); }
+  }
+}

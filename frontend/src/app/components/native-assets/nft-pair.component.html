@@ -1,0 +1,131 @@
+<button type="button" class="pair-toggle" [attr.aria-expanded]="expanded" (click)="toggle()">
+  <svg width="18" height="16" viewBox="0 0 18 16" fill="none" aria-hidden="true">
+    <path d="M1 2h6v12H1z" stroke="currentColor"/><path d="M11 2h6v12h-6z" stroke="#b8a4ff"/>
+  </svg>
+  <span i18n="@@pair900.open">Compare NFT files</span> {{expanded ? '−' : '+'}}
+</button>
+@if (expanded) {
+  <section class="pair-panel">
+    <form class="pair-inputs" (submit)="$event.preventDefault(); lookup(second.value)">
+      <label><span i18n="@@pair900.second">Compare with ID</span>
+        <input #second class="pair-id" type="text" inputmode="numeric" required maxlength="16" [value]="secondId" (input)="secondId=second.value;right$=null;invalid=false">
+      </label>
+      <button class="pair-prev" type="button" aria-label="Previous ID" i18n-aria-label="@@pair900.prev" [disabled]="adjacent(-1) === null"
+        (click)="secondId=adjacent(-1);right$=null;invalid=false">−</button>
+      <button class="pair-next" type="button" aria-label="Next ID" i18n-aria-label="@@pair900.next" [disabled]="adjacent(1) === null"
+        (click)="secondId=adjacent(1);right$=null;invalid=false">+</button>
+      <button class="pair-other" type="button" [attr.aria-pressed]="alternate"
+          (click)="alternate=!alternate; right$=null; invalid=false" i18n="@@pair900.other">Another collection</button>
+      @if (alternate) {
+        <input class="pair-id2" type="text" maxlength="80" [value]="other" (input)="other=$any($event.target).value;right$=null;invalid=false"
+          aria-label="Collection ID" placeholder="Collection ID" i18n-aria-label="@@pair900.collection" i18n-placeholder="@@pair900.collection">
+      }
+      <button type="submit" class="pair-go" i18n="@@pair900.go">Compare</button>
+    </form>
+    @if (invalid) {
+      <p class="pair-invalid" role="alert" i18n="@@pair900.invalid">Check both IDs and choose two different NFTs.</p>
+    }
+    @if ({ left:left$ | async, right:right$ | async }; as view) {
+      @if (view.left?.file && view.right?.data?.file) {
+        <div class="pair-share">
+          @if ((view.left.focus && !view.left.failed) || (view.right.data.focus && !view.right.data.failed)) {
+            <button type="button" class="pair-crop" [attr.aria-pressed]="focused" (click)="focused=!focused" i18n="@@pair900.focus">Fit artwork</button>
+          }
+          @if (view.left.loaded && view.right.data.loaded && !view.left.failed && !view.right.data.failed &&
+            view.left.file.size.width === view.right.data.file.size.width && view.left.file.size.height === view.right.data.file.size.height) {
+            <button type="button" class="pair-wipe" [attr.aria-pressed]="split" (click)="split=!split;position=50" i18n="@@pair900.wipe">Slide to compare</button>
+          }
+          <a #pairHref class="pair-link" [routerLink]="[]" target="_blank" rel="noopener"
+            [queryParams]="{id:item.collectionId,nft:item.localId,pair:(view.right.item.collectionId === item.collectionId ? '' : view.right.item.collectionId + '.') + view.right.item.localId}"
+            i18n="@@pair900.share">Link to both NFTs ↗</a>
+          <app-clipboard [text]="pairHref.href"></app-clipboard>
+        </div>
+        @if (split && view.left.loaded && view.right.data.loaded && !view.left.failed && !view.right.data.failed &&
+            view.left.file.size.width === view.right.data.file.size.width && view.left.file.size.height === view.right.data.file.size.height) {
+          <div class="pair-stage" dir="ltr">
+            <img [src]="view.left.src" [style.transform]="focused ? view.left.focus : null" alt="">
+            <div class="pair-cover" [style.clip-path]="'inset(0 0 0 '+position+'%)'">
+              <img [src]="view.right.data.src" [style.transform]="focused ? view.right.data.focus : null" alt="">
+            </div>
+            <div class="pair-cursor" [style.left.%]="position" aria-hidden="true"></div>
+            <span class="pair-lhs" aria-hidden="true">A · {{position}}%</span>
+            <span class="pair-rhs" aria-hidden="true">B · {{100 - position}}%</span>
+            <input type="range" [attr.aria-valuetext]="'A '+position+'% · B '+(100-position)+'%'" min="0" max="100" [value]="position" (input)="position=$any($event.target).valueAsNumber"
+              class="pair-slider" aria-label="Left image coverage" i18n-aria-label="@@pair900.range">
+          </div>
+        }
+        @if (view.left.checked && view.right.data.checked && view.left.file.hex === view.right.data.file.hex) {
+          <app-packet-pair [preview]="view.left.loaded && !view.left.failed && view.right.data.loaded && !view.right.data.failed" [left]="view.left" [right]="view.right.data" [a]="item" [b]="view.right.item"></app-packet-pair>
+        }
+        @if (view.left.file.hex !== view.right.data.file.hex) {
+          <p class="pair-divergent" i18n="@@packet1200.divergent">Envelope comparison is available when both files match byte for byte.</p>
+        }
+        <div class="pair-verdict" role="status">
+          @if (view.left.file.hex === view.right.data.file.hex) {
+            <strong i18n="@@pair900.equal">Identical file bytes</strong>
+          } @else {
+            <strong class="pair-different" i18n="@@pair900.diff">File bytes differ</strong>
+          }
+          <span dir="ltr">B − A · {{(view.right.data.file.hex.length - view.left.file.hex.length) / 2 | number}} B</span>
+          @if (view.left.digest === view.right.data.digest) {
+            <span i18n="@@pair900.packSame">Same envelope hash</span>
+          } @else {
+            <span i18n="@@pair900.packDiff">Different envelope hashes</span>
+          }
+        </div>
+      }
+      <div class="pair-deck">
+        @for (entry of [{item, data:view.left}, view.right]; track $index; let first=$first) {
+          <div class="pair-side">
+            @if (entry?.item; as nft) {
+              <div [class]="first ? 'pair-a' : 'pair-b'" [title]="nft.collectionId" dir="ltr">
+                {{first ? 'A' : 'B'}} · {{nft.collectionId.slice(0,8)}}…{{nft.collectionId.slice(-6)}} · #{{nft.localId}}
+              </div>
+              @if (label(nft); as name) {
+                <div class="pair-index"><span i18n="@@pair900.indexed">Indexed name</span> · <bdi class="pair-name">{{name}}</bdi></div>
+              }
+              @if (entry.data; as data) {
+                @if (data.file; as file) {
+                  @if (data.src && !data.failed) {
+                    <div class="pair-frame">
+                      <img class="pair-image" [style.transform]="focused ? data.focus : null" [src]="data.src" [alt]="'CAT721 #'+nft.localId" (load)="loaded(data, $any($event.target))" (error)="data.failed=true">
+                    </div>
+                    @if (data.loaded) {
+                      <a class="pair-save" [href]="data.src"
+                        [download]="'CAT721-' + nft.collectionId + '-' + nft.localId + (file.type === 'image/png' ? '.png' : file.type === 'image/webp' ? '.webp' : '.jpg')"
+                        i18n="@@pair900.save">↓ Save original</a>
+                    }
+                  } @else { <span class="pair-decode" i18n="@@pair900.decode">Preview unavailable</span> }
+                  <span [class]="first ? 'pair-file-a' : 'pair-file-b'">{{file.type}} · {{file.hex.length / 2 | number}} B</span>
+                  <details class="pair-hashes">
+                    <summary>SHA-256</summary>
+                    <span i18n="@@pair900.content">File</span><app-clipboard [text]="file.hash"></app-clipboard>
+                    <code dir="ltr" class="pair-file-digest">{{file.hash}}</code>
+                    <span i18n="@@pair900.packet">Envelope</span><app-clipboard [text]="data.digest"></app-clipboard>
+                    <code dir="ltr">{{data.digest}}</code>
+                  </details>
+                  @if (file.size) { <span class="pair-shape">{{file.size.width}} × {{file.size.height}}</span> }
+                } @else if (!data.tx) {
+                  <button type="button" class="pair-retry" (click)="retry(first)" i18n="@@pair900.retry">Mint unavailable · Retry</button>
+                } @else { <span class="pair-state" i18n="@@pair900.unread">No verified file.</span> }
+              } @else { <span class="pair-wait" role="status" i18n="@@night.protocol.lookup">Loading…</span> }
+              @if (entry.data?.tx?.status?.confirmed && entry.data.tx.status.block_height > 0) {
+                <a class="pair-height" [routerLink]="['/block' | relativeUrl, entry.data.tx.status.block_height]">
+                  <span i18n="@@night.protocol.mintBlock">Mint block</span> · #{{entry.data.tx.status.block_height | number}}
+                </a>
+              }
+              <a class="pair-mint" [routerLink]="[]" [queryParams]="{id:nft.collectionId,nft:nft.localId,origin:1}" i18n="@@pair900.proof">Mint source →</a>
+            } @else if (view.right?.error) {
+              <span class="pair-error" role="alert" i18n="@@pair900.error">Cannot read this item.</span>
+            } @else if (view.right) {
+              <span class="pair-empty" role="status" i18n="@@pair900.missing">No indexed NFT for this ID.</span>
+            } @else {
+              @if (right$) { <span class="pair-wait" role="status" i18n="@@night.protocol.lookup">Loading…</span> }
+              @else { <span class="pair-placeholder" i18n="@@pair900.placeholder">Choose the second NFT above.</span> }
+            }
+          </div>
+        }
+      </div>
+    }
+  </section>
+}

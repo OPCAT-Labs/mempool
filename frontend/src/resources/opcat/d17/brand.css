@@ -1,0 +1,46 @@
+/* Keep the home link and its localized accessible name. Fit the English D17
+   lettering to the space left by navigation, chain, search and language. */
+.shell-head .head-row a.wordmark {
+  container: explorer-brand / inline-size;
+  flex: 0 1 215px;
+  min-width: 32px;
+  min-height: 44px;
+  gap: 0;
+}
+.shell-head .head-row a.wordmark > span { display: none; }
+.shell-head .head-row a.wordmark > img {
+  display: block;
+  width: 100%;
+  height: 40px;
+  object-fit: contain;
+  object-position: left center;
+  content: url('./Explorer-Primary-on-dark.svg');
+}
+@media (min-width: 1440px) {
+  .shell-head .head-row a.wordmark { flex-basis: 262px; }
+  .shell-head .head-row a.wordmark > img { content: url('./Explorer-Full-on-dark.svg'); }
+}
+@media (max-width: 980px) {
+  .shell-head .head-row a.wordmark { margin-inline-end: 10px; flex-basis: 193px; }
+}
+@container explorer-brand (max-width: 176px) {
+  .shell-head .head-row a.wordmark > img { content: url('./Explorer-Mobile-on-dark.svg'); height: 33px; }
+}
+@container explorer-brand (max-width: 144px) {
+  .shell-head .head-row a.wordmark > img { content: url('./Explorer-Compact-on-dark.svg'); height: 39px; }
+}
+@container explorer-brand (max-width: 87px) {
+  .shell-head .head-row a.wordmark > img { content: normal; height: 32px; }
+}
+/* Standalone share previews and wallet widgets have their own headers.
+   Keep custom enterprise headers and third-party attribution intact. */
+app-master-page-preview .preview-wrapper .header-brand > app-svg-images,
+app-address-group .heading > app-svg-images {
+  display: inline-block;
+  background: url('./Explorer-Primary-on-dark.svg') left center / contain no-repeat;
+}
+app-master-page-preview .preview-wrapper .header-brand > app-svg-images > *,
+app-address-group .heading > app-svg-images > * { visibility: hidden; }
+@media (max-width: 510px) {
+  app-address-group .heading > app-svg-images { background-image: url('./Explorer-Compact-on-dark.svg'); }
+}

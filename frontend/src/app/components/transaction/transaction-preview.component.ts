@@ -1,7 +1,12 @@
+import { transactionLink } from '@app/shared/transaction-link';
+import { transactionSource } from '@app/shared/transaction-source';
+import { feePerByte, isSystemRecord, userFee } from '@app/shared/transaction-fee';
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { ElectrsApiService } from '@app/services/electrs-api.service';
-import { ActivatedRoute, ParamMap } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import {
+  map,
+  distinctUntilChanged,
   switchMap,
   filter,
   catchError,
@@ -9,7 +14,7 @@ import {
   delay,
 } from 'rxjs/operators';
 import { Transaction, Vout } from '@interfaces/electrs.interface';
-import { of, merge, Subscription, Observable, Subject, from } from 'rxjs';
+import { EMPTY, of, merge, Subscription, Subject, from } from 'rxjs';
 import { StateService } from '@app/services/state.service';
 import { CacheService } from '@app/services/cache.service';
 import { OpenGraphService } from '@app/services/opengraph.service';
@@ -83,9 +88,10 @@ export class TransactionPreviewComponent implements OnInit, OnDestroy {
 
     this.subscription = this.route.paramMap
       .pipe(
-        switchMap((params: ParamMap) => {
-          const urlMatch = (params.get('id') || '').split(':');
-          this.txId = urlMatch[0];
+        map(params => transactionLink(params.get('id') || '').id),
+        distinctUntilChanged(),
+        switchMap(id => {
+          this.txId = id;
           this.ogSession = this.openGraphService.waitFor(
             'tx-data-' + this.txId
           );
@@ -99,7 +105,7 @@ export class TransactionPreviewComponent implements OnInit, OnDestroy {
             this.stateService.network === 'liquid' ||
             this.stateService.network === 'liquidtestnet'
               ? 'Liquid'
-              : 'Bitcoin';
+              : 'OP_CAT Layer';
           const seoDescription = seoDescriptionNetwork(
             this.stateService.network
           );
@@ -117,28 +123,21 @@ export class TransactionPreviewComponent implements OnInit, OnDestroy {
           );
         }),
         switchMap(() => {
-          let transactionObservable$: Observable<Transaction>;
-          const cached = this.cacheService.getTxFromCache(this.txId);
-          if (cached && cached.fee !== -1) {
-            transactionObservable$ = of(cached);
-          } else {
-            transactionObservable$ = this.electrsApiService
-              .getTransaction$(this.txId)
-              .pipe(
-                catchError((error) => {
-                  this.error = error;
-                  this.isLoadingTx = false;
-                  return of(null);
-                })
-              );
-          }
-          return merge(
-            transactionObservable$,
-            this.stateService.mempoolTransactions$
+          const id = this.txId;
+          return transactionSource(
+            id, this.cacheService.getTxFromCache(id),
+            () => this.electrsApiService.getTransaction$(id),
+            this.stateService.mempoolTransactions$,
+            error => {
+              if (this.tx) { return EMPTY; }
+              this.error = error;
+              this.isLoadingTx = false;
+              return of(null);
+            }
           );
         }),
         switchMap((tx) => {
-          if (this.network === 'liquid' || this.network === 'liquidtestnet') {
+          if (tx && (this.network === 'liquid' || this.network === 'liquidtestnet')) {
             return from(this.liquidUnblinding.checkUnblindedTx(tx)).pipe(
               catchError((error) => {
                 this.errorUnblinded = error;
@@ -161,10 +160,7 @@ export class TransactionPreviewComponent implements OnInit, OnDestroy {
           }
 
           this.tx = tx;
-          if (tx.fee === undefined) {
-            this.tx.fee = 0;
-          }
-          this.tx.feePerVsize = tx.fee / tx.size;
+          this.tx.feePerVsize = feePerByte(tx) ?? undefined;
           this.isLoadingTx = false;
           this.error = undefined;
           this.totalValue = this.tx.vout.reduce((acc, v) => v.value + acc, 0);
@@ -251,9 +247,8 @@ export class TransactionPreviewComponent implements OnInit, OnDestroy {
     this.showCpfpDetails = false;
   }
 
-  isCoinbase(tx: Transaction): boolean {
-    return tx.vin.some((v: any) => v.is_coinbase === true);
-  }
+  readonly isSystemRecord = isSystemRecord;
+  readonly userFee = userFee;
 
   haveBlindedOutputValues(tx: Transaction): boolean {
     return tx.vout.some((v: any) => v.value === undefined);
@@ -274,7 +269,7 @@ export class TransactionPreviewComponent implements OnInit, OnDestroy {
   }
 
   chooseExtraData(): 'none' | 'opreturn' | 'coinbase' {
-    if (this.isCoinbase(this.tx)) {
+    if (isSystemRecord(this.tx)) {
       return 'coinbase';
     } else if (this.opReturns?.length) {
       return 'opreturn';

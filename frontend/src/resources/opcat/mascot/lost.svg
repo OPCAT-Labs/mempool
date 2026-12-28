@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="96" viewBox="0 0 240 96">
+<title>OP_CAT Explorer / D17 / Page not found</title>
+<defs>
+<linearGradient id="gold" x1="0" y1="0" x2=".25" y2="1"><stop stop-color="#FFC557"/><stop offset=".45" stop-color="#FF9A1D"/><stop offset="1" stop-color="#FF8016"/></linearGradient>
+<linearGradient id="blue" x1="0" y1="0" x2="1" y2=".6"><stop stop-color="#729FFF"/><stop offset=".55" stop-color="#99C9FF"/><stop offset="1" stop-color="#4879F5"/></linearGradient>
+</defs>
+<style>
+.head{transform-origin:51px 50px;}
+.tail{transform-origin:35px 116px;}
+.missing{transform-origin:0px 0px;}
+.shine88x23{transform-origin:0px 0px;}
+.shine161x63{transform-origin:0px 0px;}
+@media (prefers-reduced-motion:no-preference) {
+@keyframes head{0%,100%{transform:rotate(-3.8deg)}48%{transform:rotate(6deg)}77%{transform:rotate(-2deg)}}
+.head{animation:head 3.6s ease-in-out 0s infinite both}
+@keyframes tail{0%,100%{transform:rotate(0deg)}40%{transform:rotate(-6deg)}74%{transform:rotate(3deg)}}
+.tail{animation:tail 2.46s ease-in-out 0s infinite both}
+@keyframes missing{0%,100%{transform:translate(-1px,1px) rotate(0deg)}32%{transform:translate(0,-3px) rotate(11deg)}64%{transform:translate(1px,1px) rotate(-7deg)}}
+.missing{animation:missing 4.2s ease-in-out 0s infinite both}
+@keyframes shine88x23{0%,70%,100%{opacity:.24;transform:scale(.55) rotate(0)}83%{opacity:1;transform:scale(1.06) rotate(45deg)}}
+.shine88x23{animation:shine88x23 2.6s ease-in-out -1.3s infinite both}
+@keyframes shine161x63{0%,70%,100%{opacity:.24;transform:scale(.55) rotate(0)}83%{opacity:1;transform:scale(1.06) rotate(45deg)}}
+.shine161x63{animation:shine161x63 2.6s ease-in-out -0.75s infinite both}
+}
+</style>
+<g transform="translate(27 23) scale(1)"><path fill-rule="evenodd" d="M23 0L0 35H39M29 19V52" fill="none" stroke="url(#blue)" stroke-width="10" opacity="1" stroke-linecap="round" stroke-linejoin="round" /></g><g transform="translate(171 23) scale(1)"><path fill-rule="evenodd" d="M23 0L0 35H39M29 19V52" fill="none" stroke="url(#blue)" stroke-width="10" opacity="1" stroke-linecap="round" stroke-linejoin="round" /></g><path fill-rule="evenodd" d="M78 84H155" fill="none" stroke="#729FFF" stroke-width="2" opacity="0.45" stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(119 47) scale(0.65)"><g transform="translate(-64 -64) scale(1)"><g fill="#FFFCF2"><g class="tail"><path fill-rule="evenodd" d="M39 104C76 106 106 88 106 66 C106 55 97 48 81 52 Q79 52.5 80 51 C96 34 122 45 122 70 C122 101 97 119 64 119 L33 119Q25 119 21 115L22 102Z" /></g><path fill-rule="evenodd" d="M33 119 C15 119 7 109 7 93 C7 69 30.5 62 39.5 49.5 L51 39L62.58 56.39C63.06 67.4 63.4 78.5 69 93 Q56 102 39 104 L47 110L40 118.6L33 119ZM20 89 C29 70 58 76 54 95 C49 83 34 80 20 89 Z" /><g class="head"><path fill-rule="evenodd" d="M39.5 49.5C32.86 47.08 26.76 41.1 23.37 33.85 Q22.53 32.04 24.76 32.1 Q33.77 30.11 40.89 31.2 Q37.91 25.97 36.7 21.01 Q36.31 18.99 38.54 19.05 Q47.48 19.3 54.91 25.76 C60.35 23.23 68.38 23.89 72.52 26.38 Q73.76 26.9 74.06 28.97 C75.72 35.37 72.11 41.35 67.32 45.03 Q62.25 48.82 62.58 56.39 L53 60L39 54ZM45.97 42.07 C47.54 33.61 55.76 27.58 63.73 30.48 C56.37 31.26 50.79 35.85 45.97 42.07 Z" /></g></g></g></g><g transform="translate(142 17) scale(1)"><g class="missing"><rect x="-7.7" y="-7.7" width="15.4" height="15.4" rx="3" fill="url(#gold)"/></g></g><g transform="translate(88 23) scale(0.6857142857142857)"><g class="shine88x23"><path fill-rule="evenodd" d="M0 -7Q.6 -.7 6 0Q.6 .7 0 7Q-.6 .7 -6 0Q-.6 -.7 0 -7Z" fill="#729FFF"/></g></g><g transform="translate(161 63) scale(0.4571428571428572)"><g class="shine161x63"><path fill-rule="evenodd" d="M0 -7Q.6 -.7 6 0Q.6 .7 0 7Q-.6 .7 -6 0Q-.6 -.7 0 -7Z" fill="#FF971A"/></g></g>
+</svg>

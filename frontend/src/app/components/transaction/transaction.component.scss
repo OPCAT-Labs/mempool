@@ -310,3 +310,23 @@
   opacity: 0.5;
   pointer-events: none;
 }
+
+.position-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--stat-box-bg);
+  color: var(--fg);
+  a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}

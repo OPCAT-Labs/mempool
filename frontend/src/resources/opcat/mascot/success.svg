@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="96" viewBox="0 0 240 96">
+<title>OP_CAT Explorer / D17 / Confirmation</title>
+<defs>
+<linearGradient id="gold" x1="0" y1="0" x2=".25" y2="1"><stop stop-color="#FFC557"/><stop offset=".45" stop-color="#FF9A1D"/><stop offset="1" stop-color="#FF8016"/></linearGradient>
+<linearGradient id="blue" x1="0" y1="0" x2="1" y2=".6"><stop stop-color="#729FFF"/><stop offset=".55" stop-color="#99C9FF"/><stop offset="1" stop-color="#4879F5"/></linearGradient>
+</defs>
+<style>
+.head{transform-origin:51px 50px;}
+.tail{transform-origin:35px 116px;}
+.arrive{transform-origin:94px 60px;}
+.award{transform-origin:0px 0px;}
+.check{transform-origin:0px 0px;}
+.echo{transform-origin:0px 0px;opacity:0;}
+.pop0{transform-origin:0px 0px;opacity:0;}
+.pop1{transform-origin:0px 0px;opacity:0;}
+.pop2{transform-origin:0px 0px;opacity:0;}
+.pop6{transform-origin:0px 0px;opacity:0;}
+.pop7{transform-origin:0px 0px;opacity:0;}
+.pop8{transform-origin:0px 0px;opacity:0;}
+.shine48x42{transform-origin:0px 0px;}
+.shine70x13{transform-origin:0px 0px;}
+.shine185x65{transform-origin:0px 0px;}
+@media (prefers-reduced-motion:no-preference) {
+@keyframes head{0%,100%{transform:rotate(0)}35%{transform:rotate(-8deg)}68%{transform:rotate(6deg)}}
+.head{animation:head 1.5s ease-in-out 0s 1 both}
+@keyframes tail{0%,100%{transform:rotate(0deg)}40%{transform:rotate(-6deg)}74%{transform:rotate(3deg)}}
+.tail{animation:tail 1.6s ease-in-out 0s 1 both}
+@keyframes arrive{0%{opacity:0;transform:translate(-24px,9px) scale(.8)}36%{opacity:1;transform:translate(4px,-5px) scale(1.04)}65%{transform:translate(0,1px) scale(.99)}100%{transform:translate(0,0) scale(1)}}
+.arrive{animation:arrive 1.48s ease-in-out 0s 1 both}
+@keyframes award{0%,13%{transform:translate(-29px,15px) scale(.14) rotate(-22deg);opacity:0}45%{transform:translate(0,-2px) scale(1.13) rotate(4deg);opacity:1}63%{transform:scale(.95)}84%,100%{transform:scale(1)}}
+.award{animation:award 1.26s ease-in-out 0s 1 both}
+@keyframes check{0%,43%{stroke-dashoffset:26}82%,100%{stroke-dashoffset:0}}
+.check{animation:check 1.24s ease-in-out 0s 1 both}
+@keyframes echo{0%,28%{opacity:0;transform:scale(.6)}43%{opacity:.85}92%,100%{opacity:0;transform:scale(1.74)}}
+.echo{animation:echo 1.38s ease-in-out 0s 1 both}
+@keyframes pop0{0%,28%{opacity:0;transform:translate(0,0)}44%{opacity:1}94%,100%{opacity:0;transform:translate(14.82px,5.35px)}}
+.pop0{animation:pop0 1.45s ease-in-out 0s 1 both}
+@keyframes pop1{0%,28%{opacity:0;transform:translate(0,0)}44%{opacity:1}94%,100%{opacity:0;transform:translate(9.84px,14.32px)}}
+.pop1{animation:pop1 1.45s ease-in-out 0s 1 both}
+@keyframes pop2{0%,28%{opacity:0;transform:translate(0,0)}44%{opacity:1}94%,100%{opacity:0;transform:translate(0.26px,18.00px)}}
+.pop2{animation:pop2 1.45s ease-in-out 0s 1 both}
+@keyframes pop6{0%,28%{opacity:0;transform:translate(0,0)}44%{opacity:1}94%,100%{opacity:0;transform:translate(-5.38px,-11.00px)}}
+.pop6{animation:pop6 1.45s ease-in-out 0s 1 both}
+@keyframes pop7{0%,28%{opacity:0;transform:translate(0,0)}44%{opacity:1}94%,100%{opacity:0;transform:translate(4.88px,-11.18px)}}
+.pop7{animation:pop7 1.45s ease-in-out 0s 1 both}
+@keyframes pop8{0%,28%{opacity:0;transform:translate(0,0)}44%{opacity:1}94%,100%{opacity:0;transform:translate(12.86px,-4.73px)}}
+.pop8{animation:pop8 1.45s ease-in-out 0s 1 both}
+@keyframes shine48x42{0%,70%,100%{opacity:.24;transform:scale(.55) rotate(0)}83%{opacity:1;transform:scale(1.06) rotate(45deg)}}
+.shine48x42{animation:shine48x42 1.48s ease-in-out 0s 1 both}
+@keyframes shine70x13{0%,70%,100%{opacity:.24;transform:scale(.55) rotate(0)}83%{opacity:1;transform:scale(1.06) rotate(45deg)}}
+.shine70x13{animation:shine70x13 1.48s ease-in-out 0s 1 both}
+@keyframes shine185x65{0%,70%,100%{opacity:.24;transform:scale(.55) rotate(0)}83%{opacity:1;transform:scale(1.06) rotate(45deg)}}
+.shine185x65{animation:shine185x65 1.48s ease-in-out 0s 1 both}
+}
+</style>
+<path fill-rule="evenodd" d="M50 83H151M160 83H173" fill="none" stroke="#729FFF" stroke-width="2" opacity="0.43" stroke-linecap="round" stroke-linejoin="round" /><g class="arrive"><g transform="translate(101 46) scale(0.65)"><g transform="translate(-64 -64) scale(1)"><g fill="#FFFCF2"><g class="tail"><path fill-rule="evenodd" d="M39 104C76 106 106 88 106 66 C106 55 97 48 81 52 Q79 52.5 80 51 C96 34 122 45 122 70 C122 101 97 119 64 119 L33 119Q25 119 21 115L22 102Z" /></g><path fill-rule="evenodd" d="M33 119 C15 119 7 109 7 93 C7 69 30.5 62 39.5 49.5 L51 39L62.58 56.39C63.06 67.4 63.4 78.5 69 93 Q56 102 39 104 L47 110L40 118.6L33 119ZM20 89 C29 70 58 76 54 95 C49 83 34 80 20 89 Z" /><g class="head"><path fill-rule="evenodd" d="M39.5 49.5C32.86 47.08 26.76 41.1 23.37 33.85 Q22.53 32.04 24.76 32.1 Q33.77 30.11 40.89 31.2 Q37.91 25.97 36.7 21.01 Q36.31 18.99 38.54 19.05 Q47.48 19.3 54.91 25.76 C60.35 23.23 68.38 23.89 72.52 26.38 Q73.76 26.9 74.06 28.97 C75.72 35.37 72.11 41.35 67.32 45.03 Q62.25 48.82 62.58 56.39 L53 60L39 54ZM45.97 42.07 C47.54 33.61 55.76 27.58 63.73 30.48 C56.37 31.26 50.79 35.85 45.97 42.07 Z" /></g></g></g></g></g><g transform="translate(151 29) scale(1)"><g class="echo"><circle r="18" stroke="#FF971A" stroke-width="2" fill="none"/></g><g class="pop0"><path fill-rule="evenodd" d="M18.8 3.0 l5.9 0.9" fill="none" stroke="#FF971A" stroke-width="2.5" opacity="1" stroke-linecap="round" stroke-linejoin="round" /></g><g class="pop1"><path fill-rule="evenodd" d="M12.5 14.3 l3.9 4.5" fill="none" stroke="#729FFF" stroke-width="2.5" opacity="1" stroke-linecap="round" stroke-linejoin="round" /></g><g class="pop2"><path fill-rule="evenodd" d="M0.3 19.0 l0.1 6.0" fill="none" stroke="#FF971A" stroke-width="2.5" opacity="1" stroke-linecap="round" stroke-linejoin="round" /></g><g class="pop6"><path fill-rule="evenodd" d="M-6.8 -17.7 l-2.2 -5.6" fill="none" stroke="#FF971A" stroke-width="2.5" opacity="1" stroke-linecap="round" stroke-linejoin="round" /></g><g class="pop7"><path fill-rule="evenodd" d="M6.2 -18.0 l2.0 -5.7" fill="none" stroke="#729FFF" stroke-width="2.5" opacity="1" stroke-linecap="round" stroke-linejoin="round" /></g><g class="pop8"><path fill-rule="evenodd" d="M16.3 -9.8 l5.1 -3.1" fill="none" stroke="#FF971A" stroke-width="2.5" opacity="1" stroke-linecap="round" stroke-linejoin="round" /></g><g class="award"><rect x="-17" y="-14.8" width="34" height="34" rx="7" fill="#D06207"/><rect x="-17" y="-17" width="34" height="34" rx="7" fill="url(#gold)"/><g class="check"><path fill-rule="evenodd" d="M-8 0L-2.5 5.7L8.6 -5.6" fill="none" stroke="#151B32" stroke-width="4.3" opacity="1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="26"/></g></g></g><g transform="translate(48 42) scale(0.7857142857142857)"><g class="shine48x42"><path fill-rule="evenodd" d="M0 -7Q.6 -.7 6 0Q.6 .7 0 7Q-.6 .7 -6 0Q-.6 -.7 0 -7Z" fill="#729FFF"/></g></g><g transform="translate(70 13) scale(0.5142857142857143)"><g class="shine70x13"><path fill-rule="evenodd" d="M0 -7Q.6 -.7 6 0Q.6 .7 0 7Q-.6 .7 -6 0Q-.6 -.7 0 -7Z" fill="#FF971A"/></g></g><g transform="translate(185 65) scale(0.6285714285714287)"><g class="shine185x65"><path fill-rule="evenodd" d="M0 -7Q.6 -.7 6 0Q.6 .7 0 7Q-.6 .7 -6 0Q-.6 -.7 0 -7Z" fill="#729FFF"/></g></g>
+</svg>

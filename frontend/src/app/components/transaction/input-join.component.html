@@ -1,0 +1,157 @@
+@if (groups.length || invalid) {
+  <details #panel [open]="expanded" (toggle)="toggle(panel.open)" (keydown.escape)="escape($event)" class="join-panel" id="join">
+    <summary class="join-summary">
+      <strong i18n="@@join1000.title">Inputs sharing a previous transaction</strong>
+      <b>{{count | number}} / {{tx.vin.length | number}} vin</b>
+    </summary>
+    @if (invalid) {
+      <div class="join-body join-invalid" role="status">
+        <span i18n="@@join1000.invalid">No group matches this input.</span>
+        @if (groups.length) {
+          <button type="button" class="join-reset" (click)="reset()" i18n="@@join1000.reset">Show groups</button>
+        }
+      </div>
+    } @else if (active && expanded) {
+    <div class="join-body">
+      @if ({proof:verification$ | async}; as state) {
+      @if (groups.length > 1) {
+        <div class="join-choices">
+          @for (group of groups; track group.id) {
+            <button type="button" class="join-choice" (keydown)="navigateGroups($event,$index)" [attr.aria-pressed]="active === group" (click)="choose(group)">
+              {{group.id.slice(0,8)}}… · {{group.rows.length}} vin
+            </button>
+          }
+        </div>
+      }
+      <header class="join-caps">
+        <a class="join-source" [routerLink]="['/tx' | relativeUrl,active.id]" [title]="active.id">{{active.id.slice(0,10)}}…{{active.id.slice(-8)}}</a>
+        <span class="join-target">{{tx.txid.slice(0,10)}}…{{tx.txid.slice(-8)}}</span>
+      </header>
+      @if (active.rows.length > pageSize) {
+        <div class="join-pages">
+          <button type="button" class="join-back" [disabled]="!offset" (click)="offset = offset - pageSize" i18n="@@join1000.back">Previous</button>
+          <span class="join-scope" aria-live="polite" dir="ltr">{{offset + 1}}–{{offset + pageSize < active.rows.length ? offset + pageSize : active.rows.length}} / {{active.rows.length}}</span>
+          <button type="button" class="join-more" [disabled]="offset + pageSize >= active.rows.length" (click)="offset = offset + pageSize" i18n="@@join1000.more">Next</button>
+        </div>
+      }
+      <div class="join-loom">
+        @for (row of active.rows | slice:offset:offset+pageSize; track row.vin) {
+          <div class="join-wire" [class.picked]="picked === row.vin" [class.issue]="state.proof?.issue?.row === row">
+            <a class="join-out" [routerLink]="['/tx' | relativeUrl,active.id]" [fragment]="'vout=' + row.from.vout">vout {{row.from.vout}}</a>
+            <span class="join-sat">{{(sat(row.from.prevout?.value) | number) ?? '—'}} sat</span>
+            @if (dataSize(row.from.prevout?.data); as size) {
+              <a class="join-data" [routerLink]="['/tx' | relativeUrl,active.id]" [queryParams]="{byte: 'data-' + row.from.vout}" fragment="bytes">{{size | number}} B</a>
+            } @else {
+              <span class="join-data">{{row.from.prevout?.data === '' ? 0 : '—'}} B</span>
+            }
+            <div class="join-line">
+              <i aria-hidden="true"></i>
+              @if (state.proof?.content && row.from.vout <= 1) {
+                <a class="join-channel" [class.commit]="row.from.vout === 1" [routerLink]="['/tx' | relativeUrl,active.id]" [queryParams]="{byte: 'data-' + row.from.vout}" fragment="bytes">
+                  @if (row.from.vout === 0) {
+                    <span i18n="@@join1000.envelope">NFT envelope</span>
+                  } @else {
+                    <span i18n="@@join1000.commitment">Content commitment</span>
+                  }
+                </a>
+              }
+              @if (positions.get(row.vin); as start) {
+                <a class="join-raw" [routerLink]="['/tx' | relativeUrl, tx.txid]" [queryParams]="{byte:start}" fragment="bytes">
+                  prevTx · {{start | number}}
+                </a>
+              }
+            </div>
+            <a class="join-in" [routerLink]="['/tx' | relativeUrl,tx.txid]" [queryParams]="{showFlow:true,trace:'ledger-vin-' + row.vin}" fragment="flow">vin {{row.vin}}</a>
+            <a class="join-pin" [routerLink]="['/tx' | relativeUrl,tx.txid]" [queryParams]="{join:row.vin}" fragment="join" i18n="@@join1000.pin">Link</a>
+          </div>
+        }
+      </div>
+      <div class="join-total">
+        <span i18n="@@join1000.sum">From this transaction</span>
+        <b>{{(active.amount | number) ?? '—'}} sat</b>
+        <span i18n="@@join1000.bytes">Previous output data</span>
+        <b class="join-data-total">{{(active.bytes | number) ?? '—'}} B</b>
+      </div>
+      <p class="join-disclaimer" i18n="@@join1000.bound">Data sizes refer to previous outputs. They are not added to this transaction’s size.</p>
+      @if (active.amount == null || active.bytes == null || !book) {
+        <p class="join-alert join-incomplete" role="status" i18n="@@join1000.incomplete">Missing or inconsistent fields. Unknown totals are marked with a dash.</p>
+      }
+      @if (book && active.amount != null) {
+        <details class="join-book">
+          <summary i18n="@@join1000.book">Reconcile all inputs and outputs</summary>
+          <div>
+            <span i18n="@@join1000.in">Selected + remaining inputs</span>
+            <code class="join-line-in" dir="ltr">{{active.amount | number}} + {{book.received - active.amount | number}} = {{book.received | number}} sat</code>
+          </div>
+          <div>
+            <span i18n="@@join1000.out">All inputs − all outputs</span>
+            <code class="join-line-out" dir="ltr">{{book.received | number}} − {{book.sent | number}} = {{book.fee | number}} sat</code>
+          </div>
+          @if (sat(tx.fee) !== null) {
+            @if (book.fee === tx.fee) {
+              <span class="join-fee-ok" i18n="@@join1000.fee">Matches the reported transaction fee</span>
+            } @else {
+              <span class="join-alert" i18n="@@join1000.feeDiff">Reported fee differs</span>
+            }
+          }
+        </details>
+      }
+      <div class="join-proof">
+        <button type="button" class="join-csv" (click)="save()" i18n="@@join1000.csv">Export group CSV</button>
+        <button type="button" class="join-check" (click)="verify()" [disabled]="verification$ && !state.proof">
+          @if (verification$ && !state.proof) {
+            <span i18n="@@join1000.loading">Reading source…</span>
+          } @else if (state.proof && !state.proof.source) {
+            <span class="join-retry" i18n="@@join1000.retry">Retry source</span>
+          } @else {
+            <span i18n="@@join1000.check">Check source transaction</span>
+          }
+        </button>
+        <div class="join-result" aria-live="polite" [attr.aria-busy]="!!verification$ && !state.proof">
+          @if (state.proof; as result) {
+            @if (result.issue; as issue) {
+              <span class="join-alert join-conflict">
+                <span i18n="@@join1000.conflict">First mismatch</span> ·
+                @if (issue.row; as row) { vout {{row.from.vout}} → vin {{row.vin}} · }
+                {{issue.field}}
+              </span>
+            } @else if (result.source) {
+              <span class="join-verified">{{active.rows.length}} / {{active.rows.length}} · <span i18n="@@join1000.verified">Value, script and data match</span></span>
+            } @else {
+              <span class="join-alert join-offline" i18n="@@join1000.unverified">Could not verify this source.</span>
+            }
+          }
+        </div>
+      </div>
+      @if (state.proof?.source && !state.proof.issue && state.proof.gap != null) {
+        <div class="join-heights">
+          <a class="join-origin-height" [routerLink]="['/block' | relativeUrl,state.proof.source.status.block_hash]">#{{state.proof.source.status.block_height}}</a>
+          @if (state.proof.gap === 0) {
+            <span class="join-gap" i18n="@@join1000.same">Same block</span>
+          } @else {
+            <span class="join-gap">+{{state.proof.gap | number}} <span i18n="@@join1000.gap">block height difference</span></span>
+            <a class="join-current-height" [routerLink]="['/block' | relativeUrl,tx.status.block_hash]">#{{tx.status.block_height}}</a>
+          }
+        </div>
+      }
+      @if (state.proof?.content; as content) {
+        <section class="join-content">
+          <strong>CAT721 · #{{content.id}}</strong>
+          @if (content.digest === content.expected) {
+            <span class="join-matched" i18n="@@join1000.matched">Envelope matches the content commitment</span>
+          } @else {
+            <span class="join-alert join-different" i18n="@@join1000.different">Envelope differs from the content commitment</span>
+          }
+          <details class="join-hashes">
+            <summary i18n="@@join1000.hashes">Compare SHA-256 digests</summary>
+            <div>vout 0 · SHA-256(data)<code class="join-digest" dir="ltr">{{content.digest}}</code></div>
+            <div>vout 1 · contentDataHash<code class="join-commitment" dir="ltr">{{content.expected}}</code></div>
+          </details>
+          <p i18n="@@join1000.scope">This checks the two data fields only. It cannot show whether OP_CAT ran.</p>
+        </section>
+      }
+      }
+    </div>
+    }
+  </details>
+}

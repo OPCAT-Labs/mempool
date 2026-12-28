@@ -1,0 +1,687 @@
+@if ({
+  online: online$ | async,
+  blocks: blocks$ | async,
+  latest: latest$ | async,
+  jobs: jobs$ | async,
+  count: regularCount$ | async,
+  pool: pool$ | async,
+  arrival: arrival$ | async,
+  history: history$ | async,
+  power: power$ | async,
+  rates: rates$ | async,
+  current: minimum$ | async,
+  tokens: tokens$ | async,
+  collections: collections$ | async,
+  pendingLine: pendingLine$ | async,
+  feed: transactions$ | async
+}; as data) {
+  @if (comparing) {
+    <app-block-sky [at]="anchor.value" [tip]="data.latest?.[0]?.height" (move)="travel($event)"
+      [online]="!!data.online" [loading]="data.blocks===null" [start]="comparedHeight" (choose)="compare($event)"
+      [blocks]="data.blocks || []" (leave)="closeComparison()">
+      <app-search-form></app-search-form>
+    </app-block-sky>
+  } @else if (indexed || (indexLink && data.blocks?.length)) {
+    <app-tx-index [blocks]="indexed || data.blocks" (leave)="closeIndex()"></app-tx-index>
+  } @else if (indexLink) {
+    <section class="frame lost panel" role="status">
+      @if (data.blocks === null) {
+        <span i18n="@@night.protocol.lookup">Loading…</span>
+      } @else {
+        <span i18n="@@wave.sky.missing">Could not load a continuous block range.</span>
+        <button type="button" class="again" (click)="anchor.next(anchor.value)" i18n="@@night.sky.retry">Retry</button>
+      }
+      <button type="button" class="again" (click)="travel(null)" i18n="@@wave.sky.live">Back to tip</button>
+    </section>
+  } @else {
+  <div class="sky" [class.testnet]="state.isAnyTestnet()" (click)="closeMining()">
+    <div class="space">
+      <div class="city" [class.arrival]="!!data.arrival">
+        <div class="skyline"><app-dusk-motion></app-dusk-motion></div>
+        @if(data.arrival) {
+          <svg class="signal" viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="31" fill="none" stroke="#fff8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
+            <path d="M50 4v8m0 76v8M4 50h8m76 0h8M18 18l6 6m52 52 6 6M18 82l6-6m52-52 6-6" stroke="#ffbb5e" stroke-width="2"/>
+          </svg>
+        }
+        <i class="star one"></i><i class="star two"></i><i class="star three"></i>
+        <button type="button" class="lookout" (click)="cat.pet($event)"
+          i18n-aria-label="@@sky.cat.pet" aria-label="Pet the black cat">
+          <app-sky-cat #cat class="scarf" aria-hidden="true" [online]="!!data.online"
+            [arrival]="!!data.arrival" [open]="showMining"></app-sky-cat>
+          <span class="hint" [class.pet-reply]="cat.reply() && !data.arrival">
+            @if (data.arrival) {
+              <span class="new-number"><span i18n="@@sky.guide.new">New OP_CAT block</span> <b dir="ltr">#{{data.arrival}}</b></span>
+            } @else {
+              <span>{{ cat.reply() || cat.line() }}</span>
+              <svg viewBox="0 0 13 12" aria-hidden="true">
+                <path fill="currentColor" d="M3 0h2v3H3zM8 0h2v3H8zM0 3h2v3H0zM11 3h2v3h-2zM5 4h3v1h1v2h2v4H8v-1H5v1H2V7h2V5h1z"/>
+              </svg>
+            }
+          </span>
+        </button>
+        <span class="sr-only" role="status">{{ cat.reply() }}</span>
+      </div>
+    </div>
+    <section class="frame hero">
+      <div #lookup class="lookup">
+        <button type="button" class="merged" [attr.aria-expanded]="showMining" aria-haspopup="dialog"
+          [attr.aria-controls]="showMining ? 'mining-guide' : null" (click)="toggleMining($event)">
+          @if (state.isAnyTestnet()) {
+            <span i18n="@@opcat.testing">tBTC for testing only</span>
+          } @else {
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M1 12h3v5H1zm5-3h3v8H6zm5-3h3v11h-3zm5-3h3v14h-3z"/></svg>
+            <span class="full" i18n>Merge-mined with Bitcoin</span><span class="compact" i18n>Bitcoin merged mining</span><b>AuxPoW</b>
+          }
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.7" d="m7 4 6 6-6 6"/></svg>
+        </button>
+        <h1>
+          <span class="brand">OP_CAT</span>
+          @if (state.isAnyTestnet()) {
+            <span class="test-title" i18n="@@opcat.testTitle">Testnet</span>
+          } @else {
+            <span i18n>Explorer</span>
+          }
+        </h1>
+        <app-search-form [hero]="true"></app-search-form>
+        <ng-template #assetTotal let-count let-busy="busy">
+          <small [class.stale]="count?.stale" [class.loading-count]="busy && count?.total == null"
+            [attr.aria-busy]="busy" [attr.title]="count?.at ? (count.at | date:'medium') : null">
+            {{ (count?.total | number) ?? '—' }}
+          </small>
+        </ng-template>
+        <ng-template #assetStatus let-count let-busy="busy" let-retry="retry" let-name="name">
+          @if (count?.until && !disconnected() && secondsLeft(count.until, snapshotClock$ | async) > 0) {
+            <span class="count-age" role="status"><span i18n="@@polish16.home.wait">Retry at</span> {{count.until | date:'HH:mm:ss'}}</span>
+          } @else if (count?.failed && !disconnected()) {
+            <button type="button" class="count-age retry-count" [disabled]="busy" (click)="retry.next()">
+              <span class="sr-only">{{name}} <span i18n="@@assets.noCount">Count unavailable</span></span>
+              @if (count.at) { {{count.at | date:'HH:mm'}} }
+              @if (busy) { <span i18n="@@night.protocol.lookup">Loading…</span> }
+              @else { <span i18n="@@night.sky.retry">Retry</span> ↻ }
+            </button>
+          } @else if (count?.stale) {
+            <span class="count-age" role="status"><span i18n="@@assets.previousCount">Last read</span> {{count.at | date:'HH:mm'}}</span>
+          } @else if (disconnected() && count?.total == null) {
+            <span class="count-age" role="status" i18n="@@polish16.home.disconnected">Offline</span>
+          }
+        </ng-template>
+        <div class="shortcuts">
+          <div class="asset-slot">
+            <a [routerLink]="['/tokens' | relativeUrl]">
+              <svg viewBox="0 0 24 24"><ellipse cx="9" cy="7" rx="7" ry="3"/><path d="M2 7v5c0 1.7 3 3 7 3M2 12v5c0 1.5 3 3 7 3M16 7v2"/><circle cx="16" cy="16" r="6"/></svg>
+              <span class="asset-label" i18n>CAT20 tokens</span>
+              <span class="asset-code" aria-hidden="true">CAT20</span>
+              <ng-container *ngTemplateOutlet="assetTotal; context: { $implicit: data.tokens, busy: tokenBusy() }"></ng-container>
+            </a>
+            <ng-container *ngTemplateOutlet="assetStatus; context: { $implicit: data.tokens, busy: tokenBusy(), retry: retryTokens, name: 'CAT20' }"></ng-container>
+          </div>
+          <div class="asset-slot">
+            <a [routerLink]="['/collections' | relativeUrl]">
+              <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 5"/></svg>
+              <span class="asset-label" i18n>CAT721 collections</span>
+              <span class="asset-code" aria-hidden="true">CAT721</span>
+              <ng-container *ngTemplateOutlet="assetTotal; context: { $implicit: data.collections, busy: collectionBusy() }"></ng-container>
+            </a>
+            <ng-container *ngTemplateOutlet="assetStatus; context: { $implicit: data.collections, busy: collectionBusy(), retry: retryCollections, name: 'CAT721' }"></ng-container>
+          </div>
+          <a [href]="(state.isAnyTestnet() ? 'https://faucet.opcatlabs.io/' : 'https://bridge.opcatlabs.io/') + '?lang=' + language"
+            target="_blank" rel="noopener noreferrer" class="bridge">
+            @if (state.isAnyTestnet()) {
+              <span i18n="@@opcat.faucet">Faucet</span>
+            } @else {
+              <span i18n>BTC Bridge</span>
+            }
+            <svg viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg>
+          </a>
+        </div>
+      </div>
+      @if (showMining) {
+        <aside id="mining-guide" class="proof-card" role="dialog" aria-labelledby="proof-title" aria-describedby="proof-story" (click)="$event.stopPropagation()">
+          <button id="close-auxpow" class="dismiss" type="button" (click)="closeMining(true)" i18n-aria-label="@@night.close" aria-label="Close">×</button>
+          @if (state.isAnyTestnet()) {
+            <strong id="proof-title">OP_CAT <span i18n="@@opcat.testnet">Testnet</span></strong>
+            <p id="proof-story" i18n="@@opcat.testingGuide">These blocks and transactions are on the testnet. Test coins have no monetary value. Switching the explorer network leaves your wallet settings unchanged.</p>
+          } @else {
+            <strong id="proof-title" i18n>Merged mining · AuxPoW</strong>
+            <p id="proof-story" i18n="@@sky.guide.story">The sun represents Bitcoin and the cat represents OP_CAT. Miners can use the same computing power to mine both chains.</p>
+          }
+          <ul class="sky-key">
+            <li>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0v3m0 14v3M0 10h3m14 0h3M3 3l2 2m10 10 2 2M3 17l2-2M15 5l2-2" stroke="currentColor" stroke-width="2"/><path d="M6 7h1V6h6v1h1v6h-1v1H7v-1H6Z" fill="currentColor"/></svg>
+              <span i18n="@@sky.guide.flash">The sun flashes and the cat jumps when a new OP_CAT block arrives.</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 12h2v-2h4v2h2v4H8v2H4v-2H2zm7-4 7-6h3l-8 8zm3 4 6-5-3 5z" fill="currentColor"/></svg>
+              <span i18n="@@sky.guide.meteor">Each new transaction is one shooting star. When many arrive together, the cat watches a meteor shower land in the mempool. The crane builds with those transactions.</span>
+            </li>
+          </ul>
+          @if (data.latest?.[0]; as block) {
+            <div>
+              @if (data.online) { <span i18n="@@sky.guide.latest">Latest OP_CAT block</span> }
+              @else { <span i18n="@@sky.guide.snapshot">OP_CAT snapshot</span> }
+              <a [routerLink]="['/block' | relativeUrl, block.id]" [queryParams]="{showDetails:true}" fragment="details" dir="ltr">#{{block.height}} →</a>
+            </div>
+            <div><span i18n>Mining pool</span><b>{{block.extras?.pool?.name || '—'}}</b></div>
+            @if (!state.isAnyTestnet()) {
+              @if (parentHeight(parentCoinbase(block)); as height) {
+                <div><span i18n="@@night.parent">Bitcoin candidate height</span><b dir="ltr">#{{height}}</b></div>
+                <p class="proof-note" i18n="@@sky.guide.candidate">The candidate height is the miner's target. It does not confirm a new Bitcoin block.</p>
+              } @else {
+                <p class="proof-note" i18n="@@sky.guide.missing">Bitcoin candidate height unavailable for this block.</p>
+              }
+            }
+          } @else { <p i18n>Waiting for block data…</p> }
+        </aside>
+      }
+    </section>
+    <app-meteor-delivery #delivery [cat]="cat" [lookup]="lookup" [dashboard]="dashboard"></app-meteor-delivery>
+  </div>
+  <div #dashboard class="frame dashboard">
+    <section class="panel stats" aria-label="Network statistics" i18n-aria-label>
+      <a [routerLink]="['/blocks' | relativeUrl]">
+        <div class="label">
+          <svg viewBox="0 0 24 24"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>
+          <span i18n>Block height</span>
+        </div>
+        <div class="measure">
+          <strong>{{(data.latest?.[0]?.height | number) ?? '—'}}</strong>
+          @if(data.online && data.latest?.length) {<span class="live"><i></i><span i18n="@@opcat.live">Live</span></span>}
+        </div>
+      </a>
+      <a [routerLink]="['/blocks' | relativeUrl]" i18n-title title="Mean time between blocks over the last 24 hours">
+        <div class="label">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8.7"/><path d="M12 8v5l3 2M10 1h4M19 6l1.6-1.6"/></svg>
+          <span i18n>Avg. block time</span>
+        </div>
+        <div class="measure">
+          <strong>{{(data.history?.interval | number:'1.1-1') ?? '—'}} <small>s</small></strong>
+          <ng-container *ngTemplateOutlet="chart; context: { $implicit: data.history?.intervalLine, id: 'interval' }"></ng-container>
+        </div>
+      </a>
+      <a [routerLink]="['/mining' | relativeUrl]" class="hash-metric" [attr.title]="data.rates?.ratio ? compareTitle : null">
+        <div class="label">
+          <svg viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>
+          <span i18n>Mining hashrate</span>
+          @if (data.rates?.local) { <small>24h</small> }
+          @else if (data.power?.value) { <small i18n="@@polish16.home.current">Current</small> }
+        </div>
+        <div class="measure">
+          <strong>@if (displayHashrate(data.rates?.local ?? data.power?.value); as power) {
+            {{power.value | number:'1.1-2'}} <small>{{power.unit}}</small>
+          } @else { — }</strong>
+          <ng-container *ngTemplateOutlet="chart; context: { $implicit: data.power?.line, id: 'power' }"></ng-container>
+        </div>
+        @if (!state.isAnyTestnet()) {
+          <span class="hash-share"><span i18n="@@rate.share">of BTC total</span>
+            <b dir="ltr">@if (data.rates?.ratio; as ratio) {
+              @if (ratio < 0.00000001) {&lt;}{{ (ratio < 0.00000001 ? 0.00000001 : ratio) | percent:(ratio < 0.0001 ? '1.2-6' : '1.2-2') }}
+            } @else { {{ !data.rates || data.rates.pending ? '…' : '—' }} }</b>
+          </span>
+        }
+      </a>
+      <a [routerLink]="[(state.isAnyTestnet() ? '/mining' : '/graphs/mining/block-fees') | relativeUrl]"
+        [fragment]="state.isAnyTestnet() ? 'fees' : '24h'" [attr.title]="state.isAnyTestnet() ? null : feesTitle">
+        <div class="label">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 7h6a2.5 2.5 0 0 1 0 5H9m0 0h6a2.5 2.5 0 0 1 0 5H8M10 7v10m0-12v2m3-2v2m-3 10v2m3-2v2"/></svg>
+          <span i18n>Fees (24h)</span>
+        </div>
+        <div class="measure">
+          <strong>{{data.history?.approximate && data.history?.fees != null ? '≈' : ''}}{{(data.history?.fees | number) ?? '—'}} <small>sat</small></strong>
+          <ng-container *ngTemplateOutlet="chart; context: { $implicit: data.history?.feeLine, id: 'fees' }"></ng-container>
+        </div>
+      </a>
+      <a [routerLink]="['/mempool-block/0' | relativeUrl]" i18n-title title="Transactions waiting for confirmation">
+        <div class="label">
+          <svg viewBox="0 0 24 24"><path d="M3 6h15l-3-3m3 3-3 3m6 9H6l3-3m-3 3 3 3M4 11h5m6 2h5"/></svg>
+          <span i18n>Pending txs</span>
+        </div>
+        <div class="measure">
+          <strong>{{(data.pool?.size | number) ?? '—'}}</strong>
+          <ng-container *ngTemplateOutlet="chart; context: { $implicit: data.pendingLine, id: 'pool' }"></ng-container>
+        </div>
+      </a>
+    </section>
+    <ng-template #offline>
+      @if ({failed: readFailed$ | async, updated: lastRead$ | async, now: snapshotClock$ | async}; as health) {
+      <div class="offline feed-state" [class.alerting]="health.failed || disconnected()">
+        <div class="read-summary" role="status">
+          @if (disconnected()) {
+            <span class="failed-read"><span i18n="@@polish15.home.offline">Offline. Updates resume on reconnect.</span></span>
+          } @else if (health.failed) {
+            <span class="failed-read">
+              @switch (issue()) {
+                @case ('busy') { <span i18n="@@polish15.home.busy">Service busy</span> }
+                @case ('limit') { <span i18n="@@polish15.home.limit">Request limit reached</span> }
+                @case ('invalid') { <span i18n="@@polish15.home.invalid">Snapshot failed validation</span> }
+                @case ('timeout') { <span i18n="@@polish15.home.timeout">Request timed out</span> }
+                @default { <span i18n="@@polish15.home.failed">Update unavailable</span> }
+              }
+            </span>
+            @if (health.updated) { <span i18n="@@polish15.home.stale">Showing the previous snapshot</span> }
+            @else if(data.latest?.length) { <span i18n="@@polish15.home.partial">Block data only</span> }
+            @else { <span i18n="@@polish15.home.cold">Waiting for the first snapshot</span> }
+          } @else if (health.updated) { <span i18n="@@polish15.home.snapshot">Snapshot · Live feed reconnecting</span> }
+          @else { <span i18n="@@polish15.home.connecting">Connecting to the live feed…</span> }
+          @if(health.updated) { <span class="snapshot-time"><span i18n="@@night.sky.asof">Last updated</span> {{health.updated | date:'HH:mm:ss'}}</span> }
+        </div>
+        @if (!disconnected() && !reading() && secondsLeft(nextRead(), health.now) > 0) {
+          <span class="countdown" dir="auto"><span i18n="@@polish15.home.retryIn">Next update in</span> {{secondsLeft(nextRead(), health.now)}} s</span>
+        }
+        <button type="button" class="again refresh" [disabled]="reading() || disconnected() || secondsLeft(retryUntil(), health.now) > 0" [attr.aria-busy]="reading()" (click)="refresh.next()">
+          @if (reading()) { <span i18n="@@night.protocol.lookup">Loading…</span> }
+          @else { <span i18n="@@night.sky.refresh">Refresh snapshot</span> }
+        </button>
+      </div>
+      }
+    </ng-template>
+    @if (!data.online && !expanded) { <ng-container *ngTemplateOutlet="offline"></ng-container> }
+
+    <dialog #screen class="overview-screen" (close)="closeOverview()" aria-label="Block overview" i18n-aria-label="@@unified.home.overview">
+      <div class="screen-stage">
+        @if (expanded) {
+          <div class="screen-content">
+            <header class="screen-top">
+              <strong>OP_CAT @if (state.isAnyTestnet()) {<span class="test-title" i18n="@@opcat.testnet">Testnet</span>} @else {Layer}</strong>
+              @if (data.online) { <span class="live"><i></i><span i18n="@@opcat.live">Live</span></span> }
+              <button type="button" class="screen-close" (click)="closeOverview()" autofocus>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/></svg>
+                <span i18n="@@unified.home.exit">Exit fullscreen</span>
+              </button>
+            </header>
+            @if (!data.online) { <ng-container *ngTemplateOutlet="offline"></ng-container> }
+            @if (data.latest?.[0]; as tip) {
+              <div class="tip-summary">
+                <div class="tip-height">
+                  <span i18n>Block height</span>
+                  <a [routerLink]="['/block' | relativeUrl,tip.id]" [state]="{data:{block:tip}}">#{{tip.height}}</a>
+                </div>
+                <div class="tip-clock">
+                  <span i18n="@@unified.home.elapsed">Time since last block</span>
+                  @if (clock$ | async; as now) {
+                    <b dir="ltr">{{now >= tip.timestamp ? ((now - tip.timestamp) | number) + ' s' : '—'}}</b>
+                  }
+                </div>
+                <dl>
+                  <div><dt i18n>Mining pool</dt><dd>{{tip.extras?.pool?.name || '—'}}</dd></div>
+                  <div><dt i18n="@@opcat.userTxs">User txs</dt><dd>{{(userTxCount(tip) | number) ?? '—'}}</dd></div>
+                  <div><dt i18n>Fees</dt><dd>{{(blockFees(tip) | number) ?? '—'}} sat</dd></div>
+                  <div><dt i18n="@@unified.home.mined">Block time</dt><dd dir="ltr">{{tip.timestamp * 1000 | date:'HH:mm:ss':'UTC'}} UTC</dd></div>
+                </dl>
+              </div>
+            } @else { <p class="offline" i18n>Waiting for block data…</p> }
+            <ng-container *ngTemplateOutlet="overview"></ng-container>
+          </div>
+        }
+      </div>
+    </dialog>
+    <section id="block-map" class="chain" tabindex="-1">
+      @if (!expanded) { <ng-container *ngTemplateOutlet="overview"></ng-container> }
+    </section>
+    <ng-template #overview>
+      <div class="heading">
+        <div class="block-tools"><h2><svg viewBox="0 0 24 24"><path d="m12 2 10 5.5v10L12 23 2 17.5v-10zM2 7.5 12 13l10-5.5M12 13v10"/></svg>@if(anchor.value === null) {<span i18n>Latest blocks</span>
+            @if (!data.online && !expanded && data.latest?.length) {
+              <span class="paused-chain">
+                @if (disconnected()) { <span i18n="@@polish16.home.disconnected">Offline</span> }
+                @else { <span i18n="@@polish16.home.delayed">Delayed</span> }
+              </span>
+            }} @else {<span i18n="@@wave.sky.history">History</span>}</h2>
+          <div class="view">
+            <button type="button" class="town" [attr.aria-pressed]="cityView" (click)="setLayout(false,true)" title="Block city" aria-label="Block city" i18n-title="@@wave.sky.city" i18n-aria-label="@@wave.sky.city">
+              <svg viewBox="0 0 22 22"><path d="M2 19h18M4 19V9h5M9 19V3h6v16m0-8h4v8M12 6v1m0 3v1m0 3v1"/></svg>
+            </button>
+            <button type="button" [attr.aria-pressed]="!showTable && !cityView" (click)="setLayout(false)" title="Block chain" i18n-title="@@night.chain" aria-label="Block chain" i18n-aria-label="@@night.chain">
+              <svg viewBox="0 0 22 22"><path d="M1.5 7.5h7v7h-7zM13.5 7.5h7v7h-7zM9 11h4"/></svg>
+            </button>
+            <button type="button" [attr.aria-pressed]="showTable" (click)="setLayout(true)" title="Block table" i18n-title="@@night.table" aria-label="Block table" i18n-aria-label="@@night.table">
+              <svg viewBox="0 0 22 22"><path d="M7 5h12M7 11h12M7 17h12M3 5h.25M3 11h.25M3 17h.25"/></svg>
+            </button>
+            @if (!expanded && anchor.value === null) {
+              <button type="button" class="expand-overview" #expandOverview aria-haspopup="dialog" (click)="openOverview()"
+                title="Fullscreen overview" aria-label="Fullscreen overview" i18n-title="@@unified.home.expand" i18n-aria-label="@@unified.home.expand">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m16 0V4h-5M4 15v5h5m6 0h5v-5"/></svg>
+              </button>
+            }
+          </div>
+          @if (!expanded) {
+            <button type="button" class="index-launch" title="Transaction index" i18n-title="@@window600.index"
+              [disabled]="data.count == null" (click)="openIndex(data.blocks)">
+              @if (data.count != null) {
+                <span>
+                  @if (anchor.value === null) {
+                    <span i18n="@@window600.recentRange">Last {{ data.blocks.length }} blocks</span>
+                  } @else {
+                    <span i18n="@@window600.fixedRange">Selected {{ data.blocks.length }} blocks</span>
+                  }{{ ' ' }}<span i18n="@@window600.userTotal"><b>{{ data.count | number }}</b> user transactions</span>
+                </span>
+              } @else {
+                <span i18n="@@window600.index">Transaction index</span>
+              }
+              <span aria-hidden="true">→</span>
+            </button>
+          }
+        </div>
+        @if(cityView) {
+          <div class="map-key">
+            @for(item of measures; track item.key) {
+              <button type="button" [attr.aria-pressed]="measure === item.key"
+                (click)="measure = measure === item.key ? 'all' : item.key">{{item.name}}</button>
+            }
+            <button class="legend-toggle" type="button" (click)="explainCity=!explainCity" [attr.aria-expanded]="explainCity"
+              aria-label="How to read this city" i18n-aria-label="@@wave.sky.guide">?</button>
+          </div>
+        }
+        @if (!expanded) {
+        <div class="time-nav">
+          <button type="button" class="orbit-launch" [disabled]="!data.blocks?.length" (click)="openComparison()">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="M3 4h14M6 4v4c0 4-3 3-3 8m11-12v4c0 4 3 3 3 8M10 4v12M1 16h4m3 0h4m3 0h4"/>
+            </svg>
+            <span i18n="@@section.compare">Compare blocks</span>
+          </button>
+          <button type="button" class="open-day" [attr.aria-expanded]="day" (click)="day=!day" aria-label="24-hour block map" i18n-aria-label="@@wave.sky.day">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path stroke-width="3" stroke-dasharray="3 2" d="M3 1v14M8 1v14M13 1v14"/></svg>24h
+          </button>
+          @if(anchor.value !== null && showTable) {<button class="go-live" (click)="travel(null)" i18n="@@wave.sky.live">Back to tip</button>}
+          @if(anchor.value === null && data.blocks?.length) {
+            <button class="hold" type="button" (click)="hold(data.blocks)" title="Hold this height" aria-label="Hold this height" i18n-title="@@wave.sky.hold" i18n-aria-label="@@wave.sky.hold">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4v12M14 4v12" stroke-width="3"/></svg>
+            </button>
+          }
+          <button type="button" class="rewind" [disabled]="!data.blocks?.length || !data.blocks[data.blocks.length-1].height"
+            (click)="travel(data.blocks[data.blocks.length-1].height - 1)" i18n="@@wave.sky.earlier">Earlier</button>
+          @if(anchor.value !== null && data.latest?.length) {
+            <button type="button" class="fast" (click)="forward(data.latest[0].height)" i18n="@@wave.sky.newer">Newer</button>
+          }
+          <a [routerLink]="['/blocks' | relativeUrl]"><span i18n>View all</span><svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
+        </div>
+        }
+      </div>
+      @if (cityView && explainCity) {
+        <div class="key-guide panel">
+          <div><strong i18n="@@wave.sky.guide">How to read this city</strong>
+            <p i18n="@@wave.sky.guideScale">The center tower counts user transactions, excluding system record #0. Each tower type scales to the largest visible value.</p></div>
+          <div><strong i18n="@@wave.sky.guideHash">64 windows</strong>
+            <p i18n="@@wave.sky.guideDetail">Each window represents one digit of the block hash. Select a tower to open block details.</p></div>
+          <div><strong i18n="@@works.guide">Building a block</strong>
+            <p i18n="@@works.process">New transactions arrive as shooting stars. The crane starts when they land. Each transaction lights a window, up to 48. Tower height reflects the pending count and total size. Transactions left after a block stay in the tower.</p></div>
+        </div>
+      }
+      @if(day && !expanded) {
+        @if(data.history?.blocks?.length) {
+          <app-day-grid (visit)="travel($event)" [samples]="data.history.blocks"></app-day-grid>
+        } @else if ((dayState$ | async)?.failed) {
+          <div class="lost panel" role="alert">
+            <span i18n="@@wave.sky.noHistory">24-hour data is unavailable.</span>
+            <button class="again day-retry" (click)="retryDay.next(retryDay.value+1)" i18n="@@night.sky.retry">Retry</button>
+          </div>
+        } @else {<p class="offline" i18n="@@wave.sky.noDay">Waiting for 24-hour data…</p>}
+      }
+      @if(anchor.value !== null && data.blocks?.length === 0) {
+        <div class="lost panel" role="alert">
+          <span i18n="@@wave.sky.missing">Could not load a continuous block range.</span>
+          <button type="button" class="again" (click)="travel(anchor.value)" i18n="@@night.sky.retry">Retry</button>
+          <button type="button" class="again" (click)="travel(null)" i18n="@@wave.sky.live">Back to tip</button>
+        </div>
+      } @else if (showTable) {
+        <div class="block-table panel">
+          <div class="columns block-grid">
+            <span i18n>Height</span><span i18n>Mining pool</span><span i18n="@@opcat.userTxs">User txs</span><span i18n>Size</span><span i18n>Fees</span>
+          </div>
+          @for (block of data.blocks; track block.id) {
+            <div class="entry block-grid">
+              <div><a [routerLink]="['/block' | relativeUrl,block.id]">#{{block.height}}</a><app-time kind="since" [fastRender]="true" [time]="block.timestamp" [showTooltip]="true"></app-time></div>
+              <div>
+                @if(block.extras?.pool?.slug && block.extras.pool.slug !== 'unknown') {
+                  <a [routerLink]="['/mining/pool' | relativeUrl,block.extras.pool.slug]">{{block.extras.pool.name}}</a>
+                } @else { <span i18n>Unknown</span> }
+                @if(parentCoinbase(block)) { <small>AuxPoW</small> }
+              </div>
+              <a [routerLink]="['/block' | relativeUrl,block.id]" [state]="{data:{block}}" [attr.aria-label]="blockLabel+' #'+block.height">{{(userTxCount(block) | number) ?? '—'}}</a>
+              <span>{{block.size / 1000 | number:'1.1-1'}} kB</span>
+              <span>{{(blockFees(block) | number) ?? '—'}} sat</span>
+            </div>
+          } @empty { <div class="empty" i18n>Waiting for block data…</div> }
+        </div>
+      } @else {
+      <div #rail class="rail" [class.district]="cityView">
+        @if(anchor.value !== null) {
+          <button class="stop pending go-live" type="button" (click)="travel(null)">
+            <div class="gem">
+              <svg viewBox="0 0 140 144" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M15 108 70 84 125 108 70 132zM15 115 70 139 125 115"/>
+                <path d="M70 104V34M46 58 70 34 94 58M53 78 70 61 87 78"/>
+              </svg>
+            </div>
+            <strong i18n="@@wave.sky.live">Back to tip</strong>
+            <span class="numbers">#{{data.latest?.[0]?.height}}</span>
+            @if(data.latest?.length && data.latest[0].height > anchor.value) {<small>+{{data.latest[0].height - anchor.value | number}}</small>}
+          </button>
+        } @else {
+        <a class="stop pending" [class.delivering]="!!data.arrival && data.arrival === data.blocks?.[0]?.height"
+          i18n-title="@@works.open" title="View pending transactions. The crane responds to new transactions. The tower shows how many are waiting and their combined size." [routerLink]="['/mempool-block/0' | relativeUrl]">
+          <app-mempool-depot #factory class="gem" [online]="!!data.online" [count]="data.pool?.size"
+            [bytes]="data.pool?.bytes" [intake]="intake$ | async" [delivery]="expanded ? null : delivery"
+            [dispatch]="!!data.arrival && data.arrival === data.blocks?.[0]?.height"></app-mempool-depot>
+          <strong i18n="@@night.next">Mempool</strong>
+          <div class="numbers" i18n="@@works.pendingCount"><span>{{(data.pool?.size | number) ?? '—'}}</span>&ngsp;<span>pending txs</span></div>
+          @if (data.pool?.size == null) { <small i18n="@@works.loading">Waiting for data</small> }
+          @else if (!data.online) { <small i18n="@@works.snapshot">Snapshot</small> }
+          @else if (factory.load) { <small class="feeding" i18n="@@works.inbound">Processing {{ factory.load | number }} txs</small> }
+          @else if (factory.inTransit) { <small class="feeding" i18n="@@works.flying">{{ factory.inTransit | number }} txs incoming</small> }
+          @else if (data.arrival) { <small i18n="@@works.sent">Block added</small> }
+          @else if (data.pool.size > 0) {
+            <small class="queued"><span>{{ data.pool.bytes | number }}&nbsp;B</span> <span i18n="@@works.hold">Queued</span></small>
+          }
+          @else { <small i18n="@@works.idle">Ready</small> }
+
+        </a>
+        }
+        @if (data.blocks?.length) {
+          @for (block of data.blocks; track block.id; let first=$first; let idx=$index) {
+            <div class="stop entry block-grid" [class.sample-pick]="batch && !confirmed.value && sampleBlock===block.id" [class.peak]="highest(block,data.blocks)" [class.head]="first" [class.mint]="anchor.value === null && first && data.arrival === block.height"
+              [class.related]="(traced ?? candidate) != null && (traced ?? candidate) === parentHeight(parentCoinbase(block))">
+              @if(cityView && data.blocks[idx+1] && block.previousblockhash === data.blocks[idx+1].id) {
+                @if(!expanded) {
+                  <span class="gap-read" dir="ltr" i18n-title="@@night.sky.interval" title="Block timestamp difference">{{block.timestamp-data.blocks[idx+1].timestamp}} s</span>
+                }
+                <i class="link-beam" aria-hidden="true" [attr.data-from]="block.previousblockhash" [attr.data-to]="data.blocks[idx+1].id"></i>
+              }
+              @if(expanded && data.blocks[idx+1] && block.previousblockhash === data.blocks[idx+1].id) {
+                <span class="interval-mark" dir="ltr" title="Block timestamp difference" i18n-title="@@night.sky.interval">{{block.timestamp - data.blocks[idx+1].timestamp}} s</span>
+              }
+              <a class="gem" [routerLink]="['/block' | relativeUrl, block.id]" [state]="{data:{block}}"
+                (keydown)="walk($event,rail,idx)" [attr.aria-label]="blockLabel+' #'+block.height" [title]="blockLabel">
+                @if(cityView) {<app-sky-block [attr.data-metric]="measure" [block]="block" [ratio]="(userTxCount(block) ?? 0) / peak(data.blocks)"
+                  [maxBytes]="extent(data.blocks,'bytes')" [maxFees]="extent(data.blocks,'fees')"></app-sky-block>}
+                @else {<app-crystal [id]="block.id"></app-crystal>}
+              </a>
+              <a [routerLink]="['/block' | relativeUrl, block.id]" [state]="{data:{block}}"><strong>#{{block.height}}</strong></a>
+              @if(cityView && measure !== 'all') {
+                <div class="numbers focus-value">{{(metricOf(block) | number) ?? '—'}} @switch (measure) {
+                  @case ('bytes') {B} @case ('fees') {sat} @default {<span i18n="@@night.txs">txs</span>}
+                }</div>
+              } @else {
+                <div class="numbers block-numbers">
+                  <span>{{(userTxCount(block) | number) ?? '—'}} <span i18n="@@night.txs">txs</span></span>
+                  <span>{{(blockFees(block) | number) ?? '—'}} sat</span>
+                </div>
+              }
+              <small><app-time kind="since" [fastRender]="true" [time]="block.timestamp" [showTooltip]="true"></app-time></small>
+            </div>
+          }
+          @if (data.jobs?.length) { <span class="job-label" i18n="@@night.sky.job">BTC candidate</span> }
+          @for(group of data.jobs; track group.blocks[0].id) {
+            <button type="button" class="job" (mouseenter)="traced = group.height" (mouseleave)="traced = null"
+              (focus)="traced = group.height" (blur)="traced = null" [disabled]="group.height == null" [attr.aria-expanded]="group.height != null && candidate === group.height"
+              (click)="candidate = candidate === group.height ? null : group.height" [style.grid-column]="'span '+group.blocks.length" i18n-title="@@night.parent" title="Bitcoin candidate height">
+              @if(group.height) {<span>₿ #{{group.height}} @if(group.blocks.length > 1) { · ×{{group.blocks.length}} }</span>} @else {—}
+            </button>
+          }
+        } @else {
+          @for(i of loadingRows;track i) {<div class="stop loading"><div class="gem"><app-crystal></app-crystal></div><span class="skeleton-loader"></span></div>}
+        }
+      </div>
+      @for(group of data.jobs; track group.blocks[0].id) {
+        @if(candidate != null && candidate === group.height) {
+          <div class="family panel">
+            <div>
+              <b>₿ #{{group.height}}</b>
+              <span>{{(group.txs | number) ?? '—'}} <span i18n="@@night.txs">txs</span></span>
+              @for(member of group.blocks; track member.id) {
+                <a [routerLink]="['/block' | relativeUrl,member.id]">#{{member.height}}</a>
+              }
+            </div>
+            <div class="aggregate" [attr.data-fees]="group.fees" [attr.data-bytes]="group.bytes">
+              <span i18n="@@wave.sky.visible">Visible blocks only</span>
+              <b>{{(group.bytes | number) ?? '—'}} B</b><b>{{(group.fees | number) ?? '—'}} sat</b>
+            </div>
+            <p i18n="@@night.job">The parent coinbase records a mining job. It does not confirm that a Bitcoin block was mined.</p>
+          </div>
+        }
+      }
+      }
+    </ng-template>
+    @if(cutConflict) {
+      <div class="cut-changed panel" role="alert">
+        <span i18n="@@cut800.changed">The block hash differs from the link. No transaction was selected.</span>
+        @if(cutConflict !== 'invalid') {
+          <a [routerLink]="['/block' | relativeUrl,cutConflict]" i18n="@@cut800.original">Original block ↗</a>
+        }
+      </div>
+    }
+    <div class="feeds" [attr.data-sort]="data.feed?.order" id="selected-feed" tabindex="-1">
+      <section class="panel">
+        @if (batch) {
+          <app-inclusion [hidden]="confirmed.value" [blocks]="data.latest || []" [source]="batch" (reflectBlock)="sampleBlock=$event" (leave)="endTracking()"></app-inclusion>
+        }
+        @if (!batch || confirmed.value) {
+        <div class="heading">
+          <h2>
+            <svg viewBox="0 0 24 24"><path d="M3 8h17l-4-4m5 12H4l4 4"/></svg>
+            @if(paused.value) { <span i18n="@@polish15.home.paused">Paused</span> }
+            @else if(confirmed.value) {<span i18n>Latest block</span>} @else {<span i18n>Latest transactions</span>}
+          </h2>
+          <div class="actions">
+            @if (!confirmed.value && data.feed?.rows?.length) {
+              <button class="follow-batch" type="button" (click)="beginTracking(data.feed.rows)"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M7 2H2v5m9-5h5v5M2 11v5h5m4 0h5v-5M6 6h6v6H6z"/></svg><span i18n="@@land700.trace">Track</span> {{data.feed.rows.length}}</button>
+            }
+            <button class="pause" [class.stopped]="paused.value" [attr.aria-pressed]="paused.value"
+              [disabled]="!paused.value && (!data.feed || data.feed.error || !data.feed.original.length)"
+              [attr.aria-label]="paused.value ? resumeLabel : pauseLabel" [title]="paused.value ? resumeLabel : pauseLabel"
+              (click)="paused.next(!paused.value)">
+              <svg viewBox="0 0 20 20" fill="currentColor" stroke="none"><path [attr.d]="paused.value ? 'M5 3v14l12-7Z' : 'M5 4h3v12H5zM12 4h3v12h-3z'"/></svg>
+            </button>
+            <button class="switcher" (click)="toggleFeed()" [attr.aria-pressed]="confirmed.value">
+              @if(confirmed.value) {<span i18n>Recent</span>} @else {<span i18n>Latest block</span>}
+              <svg viewBox="0 0 24 24"><path d="M3 8h17l-4-4m5 12H4l4 4"/></svg>
+            </button>
+          </div>
+        </div>
+        @if(data.feed; as page) {
+          @if(page.block && page.original.length) {
+            <div class="paging">
+              <div class="ledger-label">
+                <a [routerLink]="['/block' | relativeUrl, page.block.id]">#{{page.block.height}}</a>
+                <span i18n="@@window600.users">User transactions</span>
+                <b>{{page.original.length | number}}</b>
+                @if (paused.value && data.latest?.[0]?.id !== page.block.id && data.latest?.[0]; as tip) {
+                  <span class="new-tip"><span i18n="@@polish15.home.latest">Latest</span> #{{tip.height}}</span>
+                }
+              </div>
+              @if (page.original.length > page.limit) {
+                <label class="tx-filter">
+                  <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="8" cy="8" r="5.5"/><path d="m12 12 6 6"/></svg>
+                  <input type="search" [value]="page.query" (input)="page.find($any($event.target).value)" spellcheck="false" autocapitalize="off" maxlength="66"
+                    i18n-placeholder="@@polish15.home.search" placeholder="Find a transaction ID" i18n-aria-label="@@polish15.home.search" aria-label="Find a transaction ID">
+                </label>
+              }
+              <div class="order" role="group" aria-label="Sort transactions" i18n-aria-label="@@night.sky.sort">
+                <button type="button" [attr.aria-pressed]="!page.order" (click)="sortFeed(page, '')"><span i18n="@@polish15.home.natural">Block order</span></button>
+                <button type="button" [attr.aria-pressed]="page.order==='rate'" (click)="sortFeed(page, 'rate')"><span i18n="@@polish15.home.rate">Fee rate</span> ↓</button>
+                <button type="button" [attr.aria-pressed]="page.order==='value'" (click)="sortFeed(page, 'value')"><span i18n="@@polish15.home.output">Output</span> ↓</button>
+                <button type="button" [attr.aria-pressed]="page.order==='fee'" (click)="sortFeed(page, 'fee')"><span i18n="@@polish15.home.fee">Fee</span> ↓</button>
+                <button type="button" [attr.aria-pressed]="page.order==='size'" (click)="sortFeed(page, 'size')"><span i18n="@@polish15.home.size">Size</span> ↓</button>
+              </div>
+              @if (page.last || (page.query && page.txs.length)) {
+                <div class="page-range" dir="ltr" tabindex="-1" (keydown)="page.navigate($event)">
+                  @if (page.last > 1) {
+                    <button class="first" [disabled]="!page.page" (click)="page.move(0)" aria-label="First page" i18n-aria-label="@@polish15.home.first">«</button>
+                  }
+                  <button class="backward" [disabled]="!page.page" (click)="page.move(page.page-1)" aria-label="Previous page" i18n-aria-label>‹</button>
+                  <span role="status">{{page.start+1 | number}}–{{page.start+page.rows.length | number}} / {{page.txs.length | number}}</span>
+                  <button class="forward" [disabled]="page.page===page.last" (click)="page.move(page.page+1)" aria-label="Next page" i18n-aria-label>›</button>
+                  @if (page.last > 1) {
+                    <button class="last" [disabled]="page.page===page.last" (click)="page.move(page.last)" aria-label="Last page" i18n-aria-label="@@polish15.home.last">»</button>
+                  }
+                </div>
+              }
+            </div>
+          }
+        }
+        <div class="columns tx-grid">
+          <span i18n>Transaction ID</span><span i18n>Size</span><span i18n>Output</span><span i18n>Fee rate</span><span i18n>Fee</span>
+        </div>
+        @if(data.feed; as feed) {
+          @for(tx of feed.rows; track tx.txid) {
+            <div class="entry tx-grid">
+              <div class="identity">
+                <div class="transfer" [class.mined]="feed.block">
+                  <svg viewBox="0 0 24 24"><path [attr.d]="feed.block ? 'M4 12l5 5L20 6' : 'M3 8h16l-4-4m6 12H5l4 4'"/></svg>
+                </div>
+                <div>
+                  <a [routerLink]="['/tx' | relativeUrl, tx.txid]" [title]="tx.txid" [attr.aria-label]="tx.txid" dir="ltr">{{tx.txid.slice(0,8)}}<span class="wide">{{tx.txid.slice(8,16)}}</span>…<span class="wide">{{tx.txid.slice(-12,-6)}}</span>{{tx.txid.slice(-6)}}</a>
+                  @if(feed.block) {<a class="mined-in" [routerLink]="['/block' | relativeUrl, feed.block.id]">#{{feed.block.height}}</a>}
+                  @else if(tx.time) {<app-time kind="since" [fastRender]="true" [time]="tx.time" [showTooltip]="true"></app-time>}
+                </div>
+                <app-clipboard [text]="tx.txid"></app-clipboard>
+              </div>
+              <span>{{(valid(tx.vsize, 1) | number) ?? '—'}} <small>B</small></span>
+              <span>{{(valid(tx.value) | number) ?? '—'}} <small>sat</small></span>
+              <span>{{(rate(tx) | number:'1.3-8') ?? '—'}} <small>sat/B</small></span>
+              <span>{{(valid(tx.fee) | number) ?? '—'}} <small>sat</small></span>
+            </div>
+          } @empty {
+            <div class="empty">
+              @if(feed.error) {
+                <span i18n>Transaction data unavailable.</span>
+                @if(feed.block) {<button type="button" class="again" (click)="reloadFeed.next(reloadFeed.value+1)" i18n="@@night.sky.retry">Retry</button>}
+              }
+              @else if(feed.query) {
+                <span i18n="@@polish15.home.none">No matching transaction in this block</span>
+                <button type="button" class="again clear-query" (click)="feed.find('')"><span i18n="@@polish15.home.clear">Clear search</span></button>
+              }
+              @else if(feed.block) {<a [routerLink]="['/block' | relativeUrl, feed.block.id]"><span i18n>Block</span> #{{feed.block.height}} · <span i18n="@@opcat.emptyBlock">No user transactions</span></a>}
+              @else {<span i18n>No recent transactions.</span>}
+            </div>
+          }
+        } @else { <ng-container *ngTemplateOutlet="loading"></ng-container> }
+        }
+      </section>
+    </div>
+    <div class="info">
+      @if (state.isAnyTestnet()) {
+        <span i18n="@@opcat.testing">tBTC for testing only</span>
+      } @else {
+        <a [routerLink]="['/mining' | relativeUrl]" i18n>Merge-mined with Bitcoin</a>
+        <span i18n>Block subsidy <b>0 BTC</b></span>
+      }
+      <span i18n>Minimum fee rate <b>{{(data.current?.minimumFee | number:'1.3-6') ?? '—'}} sat/B</b></span>
+      <a [routerLink]="['/mempool-block/0' | relativeUrl]" i18n>Explore mempool →</a>
+    </div>
+  </div>
+  }
+}
+<ng-template #chart let-line let-id="id">
+  @if(line) {
+    <svg class="spark" viewBox="0 0 84 34" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient [attr.id]="id" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+      <path [attr.d]="line + 'V34H0Z'" [attr.fill]="'url(#' + id + ')'"/>
+      <path [attr.d]="line" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  }
+</ng-template>
+<ng-template #loading>
+  @for(item of loadingRows; track item) {<div class="entry placeholder"><span class="skeleton-loader"></span><span class="skeleton-loader"></span></div>}
+</ng-template>

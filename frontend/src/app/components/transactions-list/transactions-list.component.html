@@ -23,10 +23,10 @@
     }
     <div class="row">
       <div class="col">
-        <table class="table table-fixed table-borderless smaller-text table-sm table-tx-vin">
+        <table class="table table-fixed table-borderless smaller-text table-sm endpoints table-tx-vin">
           <tbody>
             <ng-template ngFor let-vin let-vindex="index" [ngForOf]="tx.vin.slice(0, getVinLimit(tx))" [ngForTrackBy]="trackByIndexFn">
-              <tr [ngClass]="{
+              <tr class="endpoint-row" [class.has-signatures]="tx['_showSignatures']" [attr.aria-current]="inputIndex === vindex ? 'location' : null" [ngClass]="{
                 'assetBox': (assetsMinimal && vin.prevout && assetsMinimal[vin.prevout.asset] && !vin.is_coinbase && vin.prevout.scriptpubkey_address && tx._unblinded) || inputIndex === vindex,
                 'highlight': this.addresses.length && ((vin.prevout?.scriptpubkey_type !== 'p2pk' && addresses.includes(vin.prevout?.scriptpubkey_address)) || this.addresses.includes(vin.prevout?.scriptpubkey.slice(2, -2))),
                 'sigged': selectedSig && selectedSig.txIndex === i && sigHighlights.vin[vindex],
@@ -49,7 +49,8 @@
                       </ng-template>
                     </ng-template>
                     <ng-template #defaultPrevout>
-                      <a [routerLink]="['/tx/' | relativeUrl, vin.txid]" [fragment]="'vout=' + vin.vout" class="red">
+                      <a [routerLink]="['/tx/' | relativeUrl, vin.txid]" [fragment]="'vout=' + vin.vout" class="red"
+                         [attr.aria-label]="outputLabels.source + ' #' + vin.vout" [title]="outputLabels.source + ' #' + vin.vout">
                         <fa-icon [icon]="['fas', 'arrow-alt-circle-right']" [fixedWidth]="true"></fa-icon>
                       </a>
                     </ng-template>
@@ -86,9 +87,14 @@
                   </td>
                 }
                 <td class="address-cell">
-                  <!-- Original Address Display -->
+                  @if (inputIndex === vindex) {
+                    <span class="position-label"><span i18n="@@night.search.input">Input</span> <bdi dir="ltr">#{{ vindex }}</bdi></span>
+                  }
                   <div [ngSwitch]="true">
-                    <ng-container *ngSwitchCase="vin.is_coinbase"><span i18n="transactions-list.coinbase">Coinbase</span><ng-template [ngIf]="network !== 'liquid' && network !== 'liquidtestnet'">&nbsp;<span i18n="transactions-list.newly-generated-coins">(Newly Generated Coins)</span></ng-template><br /><a placement="bottom" [ngbTooltip]="vin.scriptsig | hex2ascii"><span class="badge badge-secondary scriptmessage longer">{{ vin.scriptsig | hex2ascii }}</span></a></ng-container>
+                    <ng-container *ngSwitchCase="vin.is_coinbase">
+                      <span i18n="@@opcat.systemRecord">System record #0</span>
+                      <small class="d-block text-muted" i18n="@@opcat.noPrevout">No previous output</small>
+                    </ng-container>
                     <ng-container *ngSwitchCase="vin.is_pegin">
                       <span i18n="transactions-list.peg-in">Peg-in</span>
                     </ng-container>
@@ -128,36 +134,6 @@
                     </ng-container>
                   </div>
 
-                  <!-- CAT20 Token Card (if present) -->
-                  <div *ngIf="vin.prevout && vin.prevout.catInfo" class="cat20-token-card">
-                    <div class="cat20-arrow-indicator">
-                      <fa-icon [icon]="['fas', 'arrow-right']" [fixedWidth]="true"></fa-icon>
-                    </div>
-                    <div class="token-icon-wrapper">
-                      <app-token-icon [tokenId]="vin.prevout.catInfo.tokenInfo?.info?.tokenId"
-                                      [symbol]="vin.prevout.catInfo.tokenInfo?.info?.symbol"
-                                      [name]="vin.prevout.catInfo.tokenInfo?.info?.name"
-                                      [size]="20"
-                                      className="token-icon"></app-token-icon>
-                    </div>
-                    <div class="token-info-wrapper">
-                      <div class="token-header">
-                        <a [routerLink]="['/cat20/', vin.prevout.catInfo.tokenInfo?.info?.tokenId]" class="token-symbol">
-                          {{ vin.prevout.catInfo.tokenInfo?.info?.name }}
-                        </a>
-                        <span class="token-name">({{ vin.prevout.catInfo.tokenInfo?.info?.symbol }})</span>
-                        <span class="token-tag" [class.minter-tag]="vin.prevout.catInfo.type === 'cat20Minter'">{{ vin.prevout.catInfo.type === 'cat20Minter' ? 'MINTER' : 'CAT20' }}</span>
-                      </div>
-                      <div *ngIf="vin.prevout.catInfo.type === 'cat20' || vin.prevout.catInfo.type === 'cat20Minter'">
-                        <div *ngIf="vin.prevout.catInfo.type === 'cat20'" class="token-amount">
-                          {{ formatCat20Amount(vin.prevout.catInfo.tokenInfo?.cat20State?.amount, vin.prevout.catInfo.tokenInfo?.info?.decimals) }} {{ vin.prevout.catInfo.tokenInfo?.info?.symbol }}
-                        </div>
-                        <div *ngIf="vin.prevout.catInfo.type === 'cat20Minter'" class="token-minter-badge">
-                          MINTER
-                        </div>
-                      </div>
-                    </div>
-                  </div>
                 </td>
                 <td class="text-right nowrap amount" [class]="{large: tx.largeInput}">
                   <button *ngIf="vin.isInscription" (click)="toggleOrdData(tx.txid, 'vin', vindex)" type="button" class="btn btn-sm badge badge-ord primary" style="margin-right: 10px;">Inscription</button>
@@ -190,6 +166,11 @@
                       <app-amount [blockConversion]="tx.price" *ngIf="vin.prevout" [satoshis]="vin.prevout.value"></app-amount>
                     </ng-template>
                   </ng-template>
+                </td>
+              </tr>
+              <tr *ngIf="vin.prevout?.catInfo?.tokenInfo?.info">
+                <td [attr.colspan]="tx['_showSignatures'] ? 4 : 3">
+                  <ng-container *ngTemplateOutlet="tokenCard; context: { $implicit: vin.prevout.catInfo }"></ng-container>
                 </td>
               </tr>
               <tr *ngIf="showOrdData[tx.txid + '-vin-' + vindex]?.show" [ngClass]="{
@@ -232,11 +213,11 @@
             </ng-template>
             <tr *ngIf="tx.vin.length > getVinLimit(tx)">
               <td [attr.colspan]="tx['_showSignatures'] ? 4 : 3" class="text-center">
-                <button class="btn btn-sm btn-primary mt-2" (click)="showMoreInputs(tx)">
-                  <span *ngIf="getVinLimit(tx, true) >= tx.vin.length; else showMoreInputsLabel" i18n="show-all">Show all</span>
-                  <ng-template #showMoreInputsLabel>
-                    <span i18n="show-more">Show more</span>
-                  </ng-template>
+                <button class="btn btn-sm btn-primary mt-2" (click)="showMoreInputs(tx)" [disabled]="loadingInputs.has(tx)">
+                  @if (loadingInputs.has(tx)) { <span i18n="@@night.protocol.lookup">Loading…</span> }
+                  @else if (failedInputs.has(tx)) { <span i18n="@@opcat.retryInputs">Retry loading inputs</span> }
+                  @else if (getVinLimit(tx, true) >= tx.vin.length) { <span i18n="show-all">Show all</span> }
+                  @else { <span i18n="show-more">Show more</span> }
                   (<ng-container *ngTemplateOutlet="xRemaining; context: {$implicit: tx.vin.length - getVinLimit(tx)}"></ng-container>)
                 </button>
               </td>
@@ -246,16 +227,18 @@
       </div>
       <div class="w-100 d-block d-md-none"></div>
       <div class="col mobile-bottomcol">
-        <table class="table table-fixed table-borderless smaller-text table-sm table-tx-vout">
+        <table class="table table-fixed table-borderless smaller-text table-sm endpoints table-tx-vout">
           <tbody>
             <ng-template ngFor let-vout let-vindex="index" [ngForOf]="tx.vout.slice(0, getVoutLimit(tx))" [ngForTrackBy]="trackByIndexFn">
-              <tr [ngClass]="{
+              <tr class="endpoint-row" [attr.aria-current]="outputIndex === vindex ? 'location' : null" [ngClass]="{
                 'assetBox': assetsMinimal && assetsMinimal[vout.asset] && vout.scriptpubkey_address && tx.vin && !tx.vin[0].is_coinbase && tx._unblinded || outputIndex === vindex,
                 'highlight': this.addresses.length && ((vout.scriptpubkey_type !== 'p2pk' && addresses.includes(vout.scriptpubkey_address)) || this.addresses.includes(vout.scriptpubkey.slice(2, -2))),
                 'sigged': selectedSig && selectedSig.txIndex === i && sigHighlights.vout[vindex],
               }">
                 <td class="address-cell">
-                  <!-- Original Address Display -->
+                  @if (outputIndex === vindex) {
+                    <span class="position-label"><span i18n="@@night.search.output">Output</span> <bdi dir="ltr">#{{ vindex }}</bdi></span>
+                  }
                   <ng-container *ngIf="vout.catInfo && vout.catInfo.type === 'cat20' && vout.catInfo.tokenInfo?.cat20State?.address; else normalVoutAddress">
                     <app-address-text
                       [address]="vout.catInfo.tokenInfo.cat20State.address | catOwnerAddress"
@@ -306,36 +289,6 @@
                     </ng-template>
                   </ng-template>
 
-                  <!-- CAT20 Token Card (if present) -->
-                  <div *ngIf="vout.catInfo" class="cat20-token-card">
-                    <div class="cat20-arrow-indicator">
-                      <fa-icon [icon]="['fas', 'arrow-right']" [fixedWidth]="true"></fa-icon>
-                    </div>
-                    <div class="token-icon-wrapper">
-                      <app-token-icon [tokenId]="vout.catInfo.tokenInfo?.info?.tokenId"
-                                      [symbol]="vout.catInfo.tokenInfo?.info?.symbol"
-                                      [name]="vout.catInfo.tokenInfo?.info?.name"
-                                      [size]="20"
-                                      className="token-icon"></app-token-icon>
-                    </div>
-                    <div class="token-info-wrapper">
-                      <div class="token-header">
-                        <a [routerLink]="['/cat20/', vout.catInfo.tokenInfo?.info?.tokenId]" class="token-symbol">
-                          {{ vout.catInfo.tokenInfo?.info?.name }}
-                        </a>
-                        <span class="token-name">({{ vout.catInfo.tokenInfo?.info?.symbol }})</span>
-                        <span class="token-tag" [class.minter-tag]="vout.catInfo.type === 'cat20Minter'">{{ vout.catInfo.type === 'cat20Minter' ? 'MINTER' : 'CAT20' }}</span>
-                      </div>
-                      <div *ngIf="vout.catInfo.type === 'cat20' || vout.catInfo.type === 'cat20Minter'">
-                        <div *ngIf="vout.catInfo.type === 'cat20'" class="token-amount">
-                          {{ formatCat20Amount(vout.catInfo.tokenInfo?.cat20State?.amount, vout.catInfo.tokenInfo?.info?.decimals) }} {{ vout.catInfo.tokenInfo?.info?.symbol }}
-                        </div>
-                        <div *ngIf="vout.catInfo.type === 'cat20Minter'" class="token-minter-badge">
-                          MINTER
-                        </div>
-                      </div>
-                    </div>
-                  </div>
                 </td>
                 <td class="text-right nowrap amount" [class]="{large: tx.largeOutput}">
                   <!-- Display both CAT20 and regular amounts if catInfo exists -->
@@ -368,27 +321,31 @@
                   </ng-template>
                 </td>
                 <td class="arrow-td">
-                  <span *ngIf="!tx._outspends || vout.scriptpubkey_type === 'op_return' || vout.scriptpubkey_type === 'fee' ; else outspend" class="grey">
-                    <fa-icon [icon]="['fas', 'arrow-alt-circle-right']" [fixedWidth]="true"></fa-icon>
-                  </span>
-                  <ng-template #outspend>
-                    <span *ngIf="!tx._outspends[vindex] || !tx._outspends[vindex].spent; else spent" class="green">
-                      <fa-icon [icon]="['fas', 'arrow-alt-circle-right']" [fixedWidth]="true"></fa-icon>
-                    </span>
-                    <ng-template #spent>
-                      <a *ngIf="tx._outspends[vindex].txid else outputNoTxId" [routerLink]="['/tx/' | relativeUrl, tx._outspends[vindex].txid]"  [fragment]="'vin=' + tx._outspends[vindex].vin" class="red">
+                  @if ((transactionPage ? outputStates : listOutputs.get(tx.txid))?.[vindex]; as spend) {
+                    @if (spend.spent) {
+                      <a [routerLink]="['/tx/' | relativeUrl, spend.txid]" [fragment]="'vin=' + spend.vin"
+                         class="red" [attr.aria-label]="outputLabels.target + ' #' + spend.vin" [title]="outputLabels.target + ' #' + spend.vin">
                         <fa-icon [icon]="['fas', 'arrow-alt-circle-right']" [fixedWidth]="true"></fa-icon>
                       </a>
-                      <ng-template #outputNoTxId>
-                        <span class="red">
-                          <fa-icon [icon]="['fas', 'arrow-alt-circle-right']" [fixedWidth]="true"></fa-icon>
-                        </span>
-                      </ng-template>
-                    </ng-template>
-                  </ng-template>
+                    } @else {
+                      <span class="green" role="img" [attr.aria-label]="outputLabels.unspent" [title]="outputLabels.unspent">
+                        <fa-icon [icon]="['fas', 'arrow-alt-circle-right']" [fixedWidth]="true"></fa-icon>
+                      </span>
+                    }
+                  } @else if (vout.scriptpubkey_type === 'op_return' || vout.scriptpubkey_type === 'fee') {
+                    <span class="grey" role="img" [attr.aria-label]="vout.scriptpubkey_type === 'fee' ? null : outputLabels.data"
+                          [title]="vout.scriptpubkey_type === 'fee' ? '' : outputLabels.data">—</span>
+                  } @else {
+                    <span class="spend-unknown" role="img" [attr.aria-label]="outputLabels.unknown" [title]="outputLabels.unknown">?</span>
+                  }
                 </td>
               </tr>
 
+              <tr *ngIf="vout?.catInfo?.tokenInfo?.info">
+                <td [attr.colspan]="3">
+                  <ng-container *ngTemplateOutlet="tokenCard; context: { $implicit: vout.catInfo }"></ng-container>
+                </td>
+              </tr>
               <tr *ngIf="showOrdData[tx.txid + '-vout-' + vindex]?.show" [ngClass]="{
                 'assetBox': assetsMinimal && assetsMinimal[vout.asset] && vout.scriptpubkey_address && tx.vin && !tx.vin[0].is_coinbase && tx._unblinded || outputIndex === vindex,
                 'highlight': addresses?.length && (addresses.includes(vout.scriptpubkey_address) || (vout.scriptpubkey_type === 'p2pk' && addresses.includes(vout.scriptpubkey.slice(2, -2)))),
@@ -438,12 +395,23 @@
     </div>
 
     <div class="summary">
-      <div class="float-left mt-2-5" *ngIf="!transactionPage && !tx.vin[0].is_coinbase && tx.fee !== -1">
-        <app-fee-rate [fee]="tx.feePerVsize"></app-fee-rate>
-        <span class="d-none d-sm-inline-block">&nbsp;&ndash; {{ tx.fee | number }} <span class="symbol"
-            i18n="shared.sats">sats</span> <span class="fiat"><app-fiat [blockConversion]="tx.price" [value]="tx.fee"></app-fiat></span></span>
-      </div>
-      <div class="float-left mt-2-5 grey-info-text" *ngIf="tx.fee === -1" i18n="transactions-list.load-to-reveal-fee-info">Show more inputs to reveal fee data</div>
+      @if (!transactionPage && !isSystemRecord(tx)) {
+        @if (tx.fee === -1 && !txPreview && !tx['@vinLoaded'] && tx.vin.length > getVinLimit(tx)) {
+          <div class="float-left mt-2-5 grey-info-text" i18n="transactions-list.load-to-reveal-fee-info">Show more inputs to reveal fee data</div>
+        } @else {
+          <div class="float-left mt-2-5">
+            <span i18n="transaction.fee|Transaction fee">Fee</span>&nbsp;<span class="list-fee">{{ (userFee(tx) | number) ?? '—' }}</span>
+            @if (userFee(tx) !== null) {
+              &nbsp;<span class="symbol" i18n="shared.sats">sats</span>
+              <span class="d-block d-sm-inline-block ml-sm-2">
+                <span class="list-rate">{{ (feePerByte(tx) | number:'1.3-5') ?? '—' }}</span>
+                @if (feePerByte(tx) !== null) { &nbsp;<span class="symbol">sat/B</span> }
+              </span>
+              <span class="fiat d-none d-sm-inline-block"><app-fiat [blockConversion]="tx.price" [value]="tx.fee"></app-fiat></span>
+            }
+          </div>
+        }
+      }
 
       <div class="float-right">
         <ng-container *ngIf="showConfirmations && latestBlock$ | async as latestBlock">
@@ -481,3 +449,20 @@
 </ng-template>
 
 <ng-template #xRemaining let-x i18n="x-remaining">{{ x }} remaining</ng-template>
+
+<ng-template #tokenCard let-cat>
+  @if (cat.tokenInfo.info; as token) {
+    <div class="cat20-token-card">
+      <app-token-icon [tokenId]="token.tokenId" [symbol]="token.symbol" [metadata]="token.info" [name]="token.name" [size]="26"></app-token-icon>
+      <div class="token-info-wrapper">
+        <div class="token-header">
+          <a [routerLink]="['/cat20' | relativeUrl, token.tokenId]" class="token-symbol">{{token.name}}</a>
+          <span class="token-tag" [class.minter-tag]="cat.type === 'cat20Minter'">{{cat.type === 'cat20Minter' ? 'MINTER' : 'CAT20'}}</span>
+        </div>
+        @if (cat.type === 'cat20') {
+          <div class="token-amount">{{formatCat20Amount(cat.tokenInfo.cat20State?.amount, token.decimals)}} {{token.symbol}}</div>
+        }
+      </div>
+    </div>
+  }
+</ng-template>

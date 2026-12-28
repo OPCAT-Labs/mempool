@@ -19,6 +19,8 @@ import { FilterMode, GradientMode } from '@app/shared/filters.utils';
 })
 export class MempoolBlockOverviewComponent implements OnInit, OnDestroy, OnChanges, AfterViewInit {
   @Input() index: number;
+  // A list sharing this subscription may stay mounted while the map is hidden.
+  @Input() managedByParent = false;
   @Input() resolution = 86;
   @Input() showFilters: boolean = false;
   @Input() overrideColors: ((tx: TxView) => Color) | null = null;
@@ -123,7 +125,7 @@ export class MempoolBlockOverviewComponent implements OnInit, OnDestroy, OnChang
     this.blockGraph?.destroy();
     this.blockSub.unsubscribe();
     this.timeLtrSubscription.unsubscribe();
-    this.websocketService.stopTrackMempoolBlock();
+    if (!this.managedByParent) this.websocketService.stopTrackMempoolBlock();
   }
 
   replaceBlock(transactionsStripped: TransactionStripped[]): void {

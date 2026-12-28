@@ -1,0 +1,170 @@
+<details class="fold" [open]="!!seed">
+  <summary>
+    <strong i18n="@@fold800.title">Reconcile token outputs</strong>
+    <span class="fold-count">{{focus && !stale ? included.size+' / ' : ''}}{{rows.length}} TX</span>
+    @if (!sample.conflicts.length && !sample.incomplete.length && !stale) {
+      <span class="fold-mini">
+        <span><b>{{data.starts.length}}</b> <span i18n="@@fold800.miniIn">external in</span></span>
+        <span><b>{{data.pairs.length}}</b> <span i18n="@@fold800.miniPairs">internal pairs</span></span>
+        <span><b>{{data.ends.length}}</b> <span i18n="@@fold800.miniEnd">endpoints</span></span>
+      </span>
+    }
+  </summary>
+  @if (sample.conflicts.length && !sample.incomplete.length) {
+    <div class="fold-body fold-partial fold-conflict">
+      <p role="status" i18n="@@fold800.conflict">Duplicate or inconsistent output references. Totals unavailable.</p>
+      @for (id of sample.conflicts; track id) {
+        <a class="point" [routerLink]="['/tx' | relativeUrl,id]" [title]="id">{{id.slice(0,10)}}…{{id.slice(-6)}} ↗</a>
+      }
+    </div>
+  } @else if (sample.incomplete.length) {
+    <div class="fold-body fold-partial">
+      <p role="status" i18n="@@fold800.partial">Some token data could not be decoded. Check these transactions before adding the amounts.</p>
+      @for (id of sample.incomplete; track id) {
+        <a class="point" [routerLink]="['/tx' | relativeUrl,id]" [title]="id">{{id.slice(0,10)}}…{{id.slice(-6)}} ↗</a>
+      }
+    </div>
+  } @else if (stale) {
+    <div class="fold-body fold-stale">
+      <p role="status" i18n="@@fold800.stale">This transaction cannot be located in the latest sample.</p>
+      <button type="button" (click)="select('')" i18n="@@fold800.latest">Read latest sample</button>
+    </div>
+  } @else {
+  <div class="fold-body">
+    <p class="scope-help" i18n="@@fold800.help">Select a transaction to follow matched inputs or outputs in this sample.</p>
+    <div class="legend" aria-hidden="true">
+      <i class="peg in"></i> <span i18n="@@fold800.vin">Inputs</span>
+      <i class="peg out"></i> <span i18n="@@fold800.vout">Outputs</span>
+      <i class="peg linked"></i> <span i18n="@@fold800.filled">Filled · paired</span>
+    </div>
+    <div class="tx-track" (keydown)="navigate($event)">
+      <button type="button" class="scope-all" [attr.aria-pressed]="!focus" (click)="select('')" i18n="@@fold800.all">All</button>
+      @for (row of rows; track $index) {
+        <button type="button" class="scope-tx" [class.included]="included.has(row.txid)" [attr.aria-pressed]="row.txid===focus" [title]="row.txid"
+          [attr.aria-label]="focus && !included.has(row.txid) ? row.txid : row.txid+' · vin '+ports[$index].inputs.length+' · vout '+ports[$index].outputs.length"
+          (click)="select(row.txid)">
+          {{row.txid.slice(0,7)}}
+          <span class="port-lines" aria-hidden="true">
+            @for (paired of ports[$index].inputs; track $index) {
+              <i class="peg in" [class.linked]="paired"></i>
+            }
+            @if (ports[$index].inputs.length || ports[$index].outputs.length) { <i class="join"></i> }
+            @for (paired of ports[$index].outputs; track $index) {
+              <i class="peg out" [class.linked]="paired"></i>
+            }
+          </span>
+        </button>
+      }
+    </div>
+    <div class="actions">
+      @if (focus) {
+        <button type="button" class="scope-up" [attr.aria-pressed]="direction==='up'" (click)="select(focus,'up')" i18n="@@fold800.up">With ancestors</button>
+        <button type="button" class="scope-one" [attr.aria-pressed]="direction==='single'" (click)="select(focus)" i18n="@@fold800.one">Selected only</button>
+        <button type="button" class="scope-down" [attr.aria-pressed]="direction==='down'" (click)="select(focus,'down')" i18n="@@fold800.down">With descendants</button>
+        <span class="scope-size" role="status">{{included.size}} / {{rows.length}} TX</span>
+      }
+      <button type="button" class="fold-raw" [attr.aria-pressed]="raw" (click)="raw=!raw" i18n="@@fold800.raw">Base units</button>
+      <button type="button" class="fold-save" (click)="save()" i18n="@@fold800.save">Save selection · JSON</button>
+      <a class="fold-link" [routerLink]="['/cat20' | relativeUrl, token.tokenId]" target="_blank" rel="noopener"
+        [queryParams]="{fold: focus ? direction+'-'+focus : '1'}" i18n="@@fold800.link">Open on latest sample ↗</a>
+    </div>
+    <section class="arithmetic">
+      <div>
+        <span i18n="@@fold800.gross">All decoded outputs · includes re-spends</span>
+        <strong class="fold-gross">{{format(data.gross)}}</strong>
+      </div>
+      <div>
+        <span><span i18n="@@fold800.reused">Re-spent in sample</span> · <b class="fold-pairs">{{data.pairs.length}}</b>
+          @if (data.ratio !== null) { <span class="ratio">{{data.ratio | number:'1.2-2'}}%</span> }
+        </span>
+        <strong class="fold-reused">{{format(data.reused)}}</strong>
+      </div>
+      <div>
+        <span><span i18n="@@fold800.end">Sample endpoints</span> · @if (raw) {
+          <span i18n="@@fold800.raw">Base units</span>
+        } @else { <bdi class="fold-unit">{{token.symbol}}</bdi> }</span>
+        <strong class="fold-end">{{format(data.end)}}</strong>
+      </div>
+    </section>
+    @if (data.ratio !== null) {
+      <div class="fold-strip" dir="ltr" aria-hidden="true"><i [style.width.%]="data.ratio"></i></div>
+    }
+    <p class="scope" i18n="@@fold800.scope">Endpoints may be spent outside this sample. Totals include change.</p>
+    <div class="balance">
+      <span i18n="@@fold800.start">External inputs</span>
+      <strong class="fold-start">{{format(data.start)}}</strong>
+      <span i18n="@@fold800.diff">Endpoints − inputs</span>
+      <strong class="fold-diff">{{signed(data.end - data.start)}}</strong>
+    </div>
+    <section class="evidence">
+      <header>
+        <button type="button" class="show-start" [attr.aria-pressed]="incoming" (click)="inspect('in')">
+          <span i18n="@@fold800.start">External inputs</span> · {{data.starts.length}}
+        </button>
+        <button type="button" class="show-end" [attr.aria-pressed]="view==='out'" (click)="inspect('out')">
+          <span i18n="@@fold800.end">Sample endpoints</span> · {{data.ends.length}}
+        </button>
+        <button type="button" class="show-pairs" [attr.aria-pressed]="pairs" (click)="inspect('pairs')">
+          <span i18n="@@fold800.links">Internal pairs</span> · {{data.pairs.length}}
+        </button>
+        <button type="button" class="show-holders" [attr.aria-pressed]="view==='owners'" (click)="inspect('owners')">
+          <span i18n="@@fold800.scripts">Holder scripts</span> · {{data.owners.length}}
+        </button>
+      </header>
+      @if (view==='owners') {
+        @for (item of data.owners; track item.owner) {
+          <div class="endpoint script-change">
+            @if (item.owner | catOwnerAddress; as owner) {
+              <a class="point" [routerLink]="['/address' | relativeUrl,owner]" [title]="owner">{{owner.slice(0,9)}}…{{owner.slice(-6)}}</a>
+            }
+            <span class="both" dir="ltr">{{format(item.start)}} → {{format(item.end)}}</span>
+            @if (item.via) {
+              <button type="button" class="from-owner" (click)="inspect('pairs',item.owner)">
+                <span i18n="@@fold800.links">Internal pairs</span> · {{item.via}}
+              </button>
+            }
+            <b class="script-delta" dir="ltr">{{signed(item.end-item.start)}}</b>
+          </div>
+        }
+      }
+      @if (pairs) {
+        @if (owner) {
+          <button type="button" class="owner-clear" (click)="inspect('pairs')" [title]="owner">
+            <span i18n="@@fold800.clear">Show all pairs</span> · {{owner.slice(0,10)}}…{{owner.slice(-6)}} ×
+          </button>
+        }
+        @if (!data.pairs.length) {
+          <p class="fold-empty" i18n="@@fold800.empty">No matched re-spends in this selection.</p>
+        }
+        @for (pair of data.pairs; track pair.source.point) {
+          @if (!owner || owner===pair.source.owner) {
+          <div class="endpoint fold-pair">
+            <a class="point" [routerLink]="['/tx' | relativeUrl,pair.source.tx]" fragment="flow" [title]="pair.source.tx"
+              [queryParams]="{showFlow:true, trace:'vout-' + pair.source.index}">{{pair.source.tx.slice(0,8)}} · vout {{pair.source.index}}</a>
+            <span aria-hidden="true">→</span>
+            <a class="point" [routerLink]="['/tx' | relativeUrl,pair.input.tx]" fragment="flow" [title]="pair.input.tx"
+              [queryParams]="{showFlow:true, trace:'vin-' + pair.input.index}">{{pair.input.tx.slice(0,8)}} · vin {{pair.input.index}}</a>
+            <b>{{format(pair.source.raw)}}</b>
+          </div>
+          }
+        }
+      }
+      @if ((incoming && !data.starts.length) || (view==='out' && !data.ends.length)) {
+        <p class="fold-empty" i18n="@@fold800.noEntry">No matching endpoints in this selection.</p>
+      }
+      @for (entry of (pairs || view==='owners' ? [] : incoming ? data.starts : data.ends); track entry.point) {
+        <div class="endpoint" [class.fold-pair]="incoming">
+          @if (incoming) {
+            <a class="point source-point" [routerLink]="['/tx' | relativeUrl,entry.point.split(':')[0]]" fragment="flow" [title]="entry.point"
+              [queryParams]="{showFlow:true, trace:'vout-' + entry.point.split(':')[1]}">{{entry.point.slice(0,8)}} · vout {{entry.point.split(':')[1]}}</a>
+            <span aria-hidden="true">→</span>
+          }
+          <a class="point" [routerLink]="['/tx' | relativeUrl,entry.tx]" fragment="flow" [title]="entry.tx"
+            [queryParams]="{showFlow: true, trace: (incoming ? 'vin-' : 'vout-') + entry.index}">{{entry.tx.slice(0,8)}} · {{incoming ? 'vin' : 'vout'}} {{entry.index}}</a>
+          <b>{{format(entry.raw)}}</b>
+        </div>
+      }
+    </section>
+  </div>
+  }
+</details>

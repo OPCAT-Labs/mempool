@@ -1,47 +1,36 @@
-import { Component, Input, OnInit } from '@angular/core';
+import { StateService } from '@app/services/state.service';
+import { ChangeDetectionStrategy, Component, inject, Input, OnChanges } from '@angular/core';
+import { mayHaveTokenIcon, tokenMark } from './token-icon';
 
 @Component({
   selector: 'app-token-icon',
   templateUrl: './token-icon.component.html',
-  styleUrls: ['./token-icon.component.scss']
+  styleUrls: ['./token-icon.component.scss'],
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class TokenIconComponent implements OnInit {
+export class TokenIconComponent implements OnChanges {
+  private readonly state = inject(StateService);
   @Input() tokenId: string;
   @Input() symbol: string;
   @Input() name: string;
-  @Input() size: number = 32; // Default size in pixels
-  @Input() className: string = '';
+  @Input() metadata?: string;
+  @Input() size = 32;
+  @Input() className = '';
 
-  imageUrl: string;
-  showFallback: boolean = false;
-  firstLetter: string;
+  mark: ReturnType<typeof tokenMark>;
+  private source: string | null = null;
+  images: string[] = [];
+  loaded = false;
 
-  ngOnInit() {
-    // Use the API endpoint for token icons
-    if (this.tokenId) {
-      this.imageUrl = `/api/tracker/api/tokens/${this.tokenId}/icon`;
-    }
-
-    // Get the first letter for fallback
-    if (this.symbol) {
-      this.firstLetter = this.symbol.charAt(0).toUpperCase();
-    } else if (this.name) {
-      this.firstLetter = this.name.charAt(0).toUpperCase();
-    } else {
-      this.firstLetter = '?';
-    }
-  }
-
-  onImageError() {
-    this.showFallback = true;
-  }
-
-  getFallbackStyles() {
-    return {
-      'width.px': this.size,
-      'height.px': this.size,
-      'line-height.px': this.size,
-      'font-size.px': this.size * 0.4
-    };
+  ngOnChanges(): void {
+    this.mark = tokenMark(this.symbol, this.name);
+    const url = this.tokenId && mayHaveTokenIcon(this.metadata)
+      ? `${this.state.networkPrefix}/api/tracker/api/tokens/${this.tokenId}/icon` : null;
+    if (url === this.source) { return; }
+    this.source = url;
+    this.loaded = false;
+    // Key the image element by URL. A late load from an old ID cannot hide
+    // the new placeholder, and a name change doesn't restart a failed image.
+    this.images = url ? [url] : [];
   }
 }

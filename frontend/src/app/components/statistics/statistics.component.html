@@ -1,133 +1,232 @@
-<div class="container-graph">
-  <div>
-    <div>
-      <div class="card mb-3">
-        <div class="card-header">
-          <div class="d-flex d-md-block align-items-baseline">
-            <span i18n="statistics.memory-by-vBytes">Mempool by bytes (sat/byte)</span>
-            <button class="btn p-0 pl-2" style="margin: 0 0 4px 0px" (click)="onSaveChart('mempool')">
-              <fa-icon [icon]="['fas', 'download']" [fixedWidth]="true"></fa-icon>
-            </button>
-          </div>
-
-          <form [formGroup]="radioGroupForm" class="formRadioGroup"
-            [class]="(stateService.env.MINING_DASHBOARD || stateService.env.LIGHTNING) ? 'mining' : 'no-menu'" (click)="saveGraphPreference()">
-            <div class="small-buttons">
-              <a class="btn btn-primary btn-sm mb-0" [routerLink]="['/clock/mempool/0' | relativeUrl]" style="color: white" id="btn-clock">
-                <fa-icon [icon]="['fas', 'clock']" [fixedWidth]="true" i18n-title="master-page.clockview" i18n-title="footer.clock-mempool" title="Clock (Mempool)"></fa-icon>
-              </a>
-            </div>
-            <div class="btn-toggle-rows" name="radioBasic">
-              <div class="btn-group btn-group-toggle">
-                <label class="btn btn-primary btn-sm" [class.active]="radioGroupForm.get('dateSpan').value === '2h'">
-                  <input type="radio" [value]="'2h'" [routerLink]="['/graphs' | relativeUrl]" fragment="2h" formControlName="dateSpan"> 2H
-                  (LIVE)
-                </label>
-                <label class="btn btn-primary btn-sm" [class.active]="radioGroupForm.get('dateSpan').value === '24h'">
-                  <input type="radio" [value]="'24h'" [routerLink]="['/graphs' | relativeUrl]" fragment="24h" formControlName="dateSpan">
-                  24H
-                </label>
-                <label class="btn btn-primary btn-sm" [class.active]="radioGroupForm.get('dateSpan').value === '1w'">
-                  <input type="radio" [value]="'1w'" [routerLink]="['/graphs' | relativeUrl]" fragment="1w" formControlName="dateSpan"> 1W
-                </label>
-                <label class="btn btn-primary btn-sm" [class.active]="radioGroupForm.get('dateSpan').value === '1m'">
-                  <input type="radio" [value]="'1m'" [routerLink]="['/graphs' | relativeUrl]" fragment="1m" formControlName="dateSpan"> 1M
-                </label>
-                <label class="btn btn-primary btn-sm" [class.active]="radioGroupForm.get('dateSpan').value === '3m'">
-                  <input type="radio" [value]="'3m'" [routerLink]="['/graphs' | relativeUrl]" fragment="3m" formControlName="dateSpan"> 3M
-                </label>
-              </div>
-              <div class="btn-group btn-group-toggle">
-                <label class="btn btn-primary btn-sm" [class.active]="radioGroupForm.get('dateSpan').value === '6m'">
-                  <input type="radio" [value]="'6m'" [routerLink]="['/graphs' | relativeUrl]" fragment="6m" formControlName="dateSpan"> 6M
-                </label>
-                <label class="btn btn-primary btn-sm" [class.active]="radioGroupForm.get('dateSpan').value === '1y'">
-                  <input type="radio" [value]="'1y'" [routerLink]="['/graphs' | relativeUrl]" fragment="1y" formControlName="dateSpan"> 1Y
-                </label>
-                <label class="btn btn-primary btn-sm" [class.active]="radioGroupForm.get('dateSpan').value === '2y'">
-                  <input type="radio" [value]="'2y'" [routerLink]="['/graphs' | relativeUrl]" fragment="2y" formControlName="dateSpan"> 2Y
-                </label>
-                <label class="btn btn-primary btn-sm" [class.active]="radioGroupForm.get('dateSpan').value === '3y'">
-                  <input type="radio" [value]="'3y'" [routerLink]="['/graphs' | relativeUrl]" fragment="3y" formControlName="dateSpan"> 3Y
-                </label>
-                <label class="btn btn-primary btn-sm" [class.active]="radioGroupForm.get('dateSpan').value === '4y'">
-                  <input type="radio" [value]="'4y'" [routerLink]="['/graphs' | relativeUrl]" fragment="4y" formControlName="dateSpan"> 4Y
-                </label>
-                <label class="btn btn-primary btn-sm" [class.active]="radioGroupForm.get('dateSpan').value === 'all'">
-                  <input type="radio" [value]="'all'" [routerLink]="['/graphs' | relativeUrl]" fragment="all" formControlName="dateSpan"><span i18n="all">All</span>
-                </label>
-              </div>
-            </div>
-            <div class="small-buttons">
-              <div ngbDropdown #myDrop="ngbDropdown">
-                <button class="btn btn btn-primary btn-sm" id="dropdownFees" ngbDropdownAnchor (click)="myDrop.toggle()">
-                  <fa-icon [icon]="['fas', 'filter']" [fixedWidth]="true" i18n-title="statistics.component-filter.title"
-                    title="Filter"></fa-icon>
-                </button>
-                <div class="dropdown-fees" ngbDropdownMenu aria-labelledby="dropdownFees">
-                  <ul>
-                    <li (click)="this.showCount = !this.showCount"
-                      [class]="this.showCount ? '' : 'inactive'">
-                      <span class="square" [ngStyle]="{'backgroundColor': 'white'}"></span>
-                      <span class="fee-text">{{ titleCount }}</span>
-                    </li>
-                    <hr style="margin: 4px;">
-                    <ng-template ngFor let-feeData let-i="index" [ngForOf]="feeLevelDropdownData">
-                      <ng-template [ngIf]="feeData.fee <= (feeLevels[maxFeeIndex])">
-                        <li (click)="filterFeeIndex = feeData.fee"
-                          [class]="filterFeeIndex > feeData.fee ? 'inactive' : ''">
-                          <span class="square" [ngStyle]="{'backgroundColor': feeData.color}"></span>
-                          <span class="fee-text">{{ feeData.range }}</span>
-                        </li>
-                      </ng-template>
-                    </ng-template>
-                  </ul>
-                </div>
-              </div>
-
-              <button (click)="invertGraph()" class="btn btn btn-primary btn-sm">
-                <fa-icon [icon]="['fas', 'exchange-alt']" [rotate]="90" [fixedWidth]="true"
-                  i18n-title="statistics.component-invert.title" title="Invert"></fa-icon>
-              </button>
-            </div>
-          </form>
-        </div>
-        <div class="card-body">
-          <div class="incoming-transactions-graph">
-            <app-mempool-graph #mempoolgraph dir="ltr" [template]="'advanced'" [hideCount]="!showCount"
-              [limitFilterFee]="filterFeeIndex" [height]="500" [left]="65" [right]="showCount ? 50 : 10"
-              [data]="mempoolStats && mempoolStats.length ? mempoolStats : null" [isLoading]="isLoading"></app-mempool-graph>
-          </div>
-        </div>
-      </div>
+<section class="card mb-3" [attr.aria-busy]="isLoading">
+  <header class="card-header">
+    <div class="plot-name">
+      @if (maxFeeIndex) {
+        <span i18n="@@charts.byFee">Mempool by fee rate</span>
+        <small>sat/B</small>
+      } @else {
+        <span i18n="@@charts.poolSize">Mempool size</span>
+      }
+      <button type="button" class="btn download" aria-label="Download mempool size as SVG" i18n-aria-label="@@polish.charts.downloadSize" [disabled]="isLoading || !mempoolStats.length"
+        (click)="onSaveChart('mempool')" title="Download chart" i18n-title="@@charts.download">
+        <fa-icon [icon]="['fas', 'download']" [fixedWidth]="true"></fa-icon>
+      </button>
     </div>
-
-    <div>
-      <div class="card mb-3">
-        <div class="card-header">
-          <div class="vbytes-title">
-            <div>
-              <span i18n="statistics.transaction-vbytes-per-second">Transaction bytes per second (B/s)</span>
-              <button class="btn p-0 pl-2" style="margin: 0 0 4px 0px" (click)="onSaveChart('incoming')">
-                <fa-icon [icon]="['fas', 'download']" [fixedWidth]="true"></fa-icon>
-              </button>
-            </div>
-            <div class="form-check">
-              <input style="margin-top: 9px" class="form-check-input" type="checkbox" [checked]="outlierCappingEnabled" id="hide-outliers" (change)="onOutlierToggleChange($event)">
-              <label class="form-check-label" for="hide-outliers">
-                <small i18n="statistics.cap-outliers">Cap outliers</small>
-              </label>
-            </div>
-          </div>
-        </div>
-
-        <div class="card-body">
-          <div class="incoming-transactions-graph">
-            <app-incoming-transactions-graph #incominggraph [height]="500" [left]="65" [template]="'advanced'"
-              [data]="mempoolTransactionsWeightPerSecondData" [outlierCappingEnabled]="outlierCappingEnabled" [isLoading]="isLoading"></app-incoming-transactions-graph>
-          </div>
-        </div>
+    <nav class="periods" aria-label="Time range" i18n-aria-label="@@charts.range">
+      @for (period of periods; track period) {
+        <a [routerLink]="['/graphs/mempool' | relativeUrl]" [fragment]="period" [attr.aria-label]="duration[period]" [class.active]="timespan === period"
+          [attr.aria-current]="timespan === period ? 'true' : null">
+          @if (period === 'all') { <span i18n>All</span> }
+          @else { @if (period === '2h' && timespan === period && mempoolStats.length && (connection$ | async) === 2) { <i class="live-mark" aria-hidden="true"></i> }{{ period | uppercase }} }
+        </a>
+      }
+    </nav>
+  </header>
+  <div class="chart-options">
+    @if (mempoolStats[0]; as latest) {
+      <div class="sample">
+        <span i18n="@@charts.latestSample">Latest sample</span>
+        <time [attr.datetime]="latest.added * 1000 | date:'yyyy-MM-ddTHH:mm:ssZZZZZ'">{{ latest.added * 1000 | date:sampleFormat:(utc ? 'UTC' : undefined) }}@if (utc) { UTC }</time>
+        @if (feeIndex) { <span class="filtered" i18n="@@polish.charts.filtered">Filtered</span> }
+        <strong>{{ latestSize | vbytes:2:'B':undefined:true }}</strong>
       </div>
-    </div>
+    }
+    <button type="button" [attr.aria-pressed]="showCount" [disabled]="!mempoolStats.length" (click)="showCount = !showCount">
+      <svg width="15" height="15" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 15h14M4 12V8m5 4V3m5 9V6" stroke="currentColor" fill="none" stroke-width="1.7"/></svg>
+      @if (feeIndex) {
+        <span i18n="@@polish.charts.allCount">All transactions</span>
+      } @else {
+        <span i18n="@@charts.count">Transaction count</span>
+      }
+      @if (mempoolStats[0]; as latest) {
+        @if (latest.count % 1 !== 0) { <span i18n="@@polish16.chart.avg">Interval average</span> }
+        <b>{{ latest.count | number:'1.0-2' }}</b>
+      }
+    </button>
+    @if (maxFeeIndex > 0) {
+      <button type="button" [attr.aria-pressed]="inverted" (click)="invertGraph()">
+        <fa-icon [icon]="['fas', 'exchange-alt']" [rotate]="90"></fa-icon>
+        <span i18n="@@charts.invert">Reverse stack</span>
+      </button>
+    }
+    <a [routerLink]="['/clock/mempool/0' | relativeUrl]" id="btn-clock">
+      <fa-icon [icon]="['fas', 'clock']"></fa-icon>
+      <span i18n="@@charts.clock">Clock</span>
+    </a>
+    @if (maxFeeIndex > 0) {
+      <div class="fee-range">
+        <label for="fee-threshold" i18n="@@charts.minimum">Minimum fee rate</label>
+        <input #slider id="fee-threshold" type="range" min="0" [max]="maxFeeIndex" [value]="feeIndex"
+          (input)="feeIndex = $any($event.target).valueAsNumber" [attr.aria-valuetext]="feeLabel">
+        <output for="fee-threshold">{{ feeLabel }}</output>
+        @if (feeIndex) {
+          <button type="button" class="clear-fee" (click)="feeIndex = 0; slider.focus()"
+            aria-label="Clear fee filter" i18n-aria-label="@@polish.charts.clearFee">×</button>
+        }
+      </div>
+    }
   </div>
-</div>
+  @if (partial) {
+    <div class="sample-warning" role="status">
+      <span i18n="@@polish16.chart.partial">Live samples only. History unavailable.</span>
+      <button type="button" (click)="retry.next()" i18n>Retry</button>
+    </div>
+  }
+  @if (loadFailed) {
+    <div class="load-error" role="status">
+      <span i18n="@@charts.unavailable">Chart data unavailable</span>
+      <button type="button" (click)="retry.next()" i18n>Retry</button>
+    </div>
+  } @else if (isLoading) {
+    <div class="plot loading-plot" role="status" [style.height.px]="chartHeight + 100">
+      <span class="spinner-border" aria-hidden="true"></span>
+      <span i18n>Loading...</span>
+    </div>
+  } @else {
+    <div class="plot" [style.height.px]="chartHeight + 100">
+      <app-mempool-graph #mempoolgraph (click)="readPoint($event, mempoolgraph.chartInstance)"
+        [utc]="utc" [markerAt]="!readerOpen || reader.following ? null : reader.selected.at" dir="ltr" template="advanced" [hideCount]="!showCount" [inverted]="inverted"
+        [feeLimitIndex]="feeIndex" [maxFeeIndex]="maxFeeIndex" [height]="chartHeight" [left]="62" [right]="showCount ? 46 : 18"
+        [windowPreferenceOverride]="timespan" [data]="mempoolStats.length ? mempoolStats : null" [isLoading]="isLoading"></app-mempool-graph>
+    </div>
+    @if (reader.selected; as point) {
+      <button type="button" class="reader-toggle" aria-controls="chart-reader" [attr.aria-expanded]="readerOpen"
+        (click)="readerOpen=!readerOpen">
+        <span>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20">
+            <path d="M2 17h16M3 13l5-6 4 4 5-7M8 2v2m0 6v5" stroke="currentColor" stroke-width="1.6" fill="none"/>
+          </svg>
+          @if (readerOpen) { <span i18n="@@polish16.chart.fold">Close sample details</span> }
+          @else { <span i18n="@@polish16.chart.read">Inspect and compare</span> }
+        </span>
+        <span class="sample-total"><span i18n="@@polish16.chart.samples">Samples</span> {{ reader.points.length | number }}
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="m3 6 5 5 5-5" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>
+        </span>
+      </button>
+      <section id="chart-reader" class="reader" [hidden]="!readerOpen" [class.comparing]="reader.anchor">
+        <header>
+          <div class="moment">
+            @if (reader.following) { <span i18n="@@polish16.chart.follow">Latest</span> }
+            @else { <span i18n="@@polish16.chart.selected">Selected</span> }
+            <time [attr.datetime]="point.at * 1000 | date:'yyyy-MM-ddTHH:mm:ssZZZZZ'">{{ point.at * 1000 | date:'yyyy-MM-dd HH:mm:ss':(utc ? 'UTC' : undefined) }}</time>
+          </div>
+          <button class="zone" type="button" [attr.aria-pressed]="utc" (click)="utc=!utc">
+            @if (utc) { UTC } @else { <span i18n="@@polish16.chart.local">Local time</span> }
+          </button>
+        </header>
+        <div class="seek">
+          <button type="button" class="earlier" [disabled]="!reader.index" (click)="reader.select(reader.index - 1)" aria-label="Previous sample" i18n-aria-label="@@polish16.chart.prev">‹</button>
+          <input type="range" min="0" [max]="reader.last" [value]="reader.index" [disabled]="!reader.last"
+            (input)="reader.select($any($event.target).valueAsNumber)"
+            aria-label="Select sample" i18n-aria-label="@@polish16.chart.seek"
+            [attr.aria-valuetext]="point.at * 1000 | date:'yyyy-MM-dd HH:mm:ss':(utc ? 'UTC' : undefined)">
+          <button type="button" class="later" [disabled]="reader.index === reader.last" (click)="reader.select(reader.index + 1)" aria-label="Next sample" i18n-aria-label="@@polish16.chart.next">›</button>
+          <output>{{ reader.index + 1 | number }}/{{ reader.points.length | number }}</output>
+        </div>
+        <div class="metrics" role="group" aria-label="Select a metric to locate its extremes" i18n-aria-label="@@polish16.chart.group">
+          <button type="button" class="size-metric" [attr.aria-pressed]="reader.metric === 'size'" (click)="reader.setMetric('size')">
+            @if (feeIndex) { <span i18n="@@polish16.chart.matched">Matched size</span> } @else { <span i18n="@@polish16.chart.size">Pool size</span> }
+            <b>{{ point.size | number:'1.0-8' }} B</b>
+            @if (reader.anchor; as base) {
+              <small>{{ point.size > base.size ? '+' : '' }}{{ point.size - base.size | number:'1.0-8' }} B</small>
+            }
+          </button>
+          <button type="button" class="count-metric" [attr.aria-pressed]="reader.metric === 'count'" (click)="reader.setMetric('count')">
+            @if (point.count % 1 !== 0 || (reader.anchor && reader.anchor.count % 1 !== 0)) {
+              <span i18n="@@polish16.chart.avgCount">Avg. transactions</span>
+            } @else { <span i18n="@@polish16.chart.count">All transactions</span> }
+            <b>{{ point.count | number:'1.0-8' }}</b>
+            @if (reader.anchor; as base) {
+              <small>{{ point.count > base.count ? '+' : '' }}{{ point.count - base.count | number:'1.0-8' }}</small>
+            }
+          </button>
+          <button type="button" class="flow-metric" [attr.aria-pressed]="reader.metric === 'flow'" (click)="reader.setMetric('flow')">
+            <span i18n="@@polish16.chart.flow">Throughput</span>
+            <b>{{ point.flow | number:'1.0-8' }} B/s</b>
+            @if (reader.anchor; as base) {
+              <small>{{ point.flow > base.flow ? '+' : '' }}{{ point.flow - base.flow | number:'1.0-8' }} B/s</small>
+            }
+          </button>
+        </div>
+        @if (reader.anchor; as base) {
+          <div class="anchor">
+            <span><span i18n="@@polish16.chart.against">Change from</span> {{ base.at * 1000 | date:'yyyy-MM-dd HH:mm:ss':(utc ? 'UTC' : undefined) }}</span>
+            <button type="button" (click)="reader.select(reader.points.indexOf(base))"><span i18n="@@polish16.chart.revisit">Go to reference</span></button>
+          </div>
+        }
+        <div class="guide">
+          @switch (reader.metric) {
+            @case ('flow') {
+              <span i18n="@@charts.movingAverage">Moving average</span>
+              @if (point.average === null) { <span i18n="@@polish16.chart.short">Not enough samples</span> }
+              @else { {{ point.average | number:'1.0-8' }} B/s }
+            }
+            @case ('count') { <span i18n="@@polish16.chart.all">Counts include every fee tier.</span> }
+            @default {
+              @if (feeIndex) {
+                ≥ {{ feeLabel }} · <span i18n="@@polish16.chart.ofTotal">Share</span>
+                @if (point.total > 0) { {{ point.size / point.total | percent:'1.0-2' }} } @else { — }
+              } @else { <span i18n="@@polish16.chart.hint">Select a metric, then find its high or low.</span> }
+            }
+          }
+        </div>
+        <div class="commands">
+          <button type="button" class="peak" (click)="reader.select(reader.high)"><span i18n="@@polish16.chart.peak">High</span></button>
+          <button type="button" class="trough" (click)="reader.select(reader.low)"><span i18n="@@polish16.chart.trough">Low</span></button>
+          <button type="button" class="pin" [attr.aria-pressed]="!!reader.anchor" (click)="reader.pin()">
+            @if (reader.anchor) { <span i18n="@@polish16.chart.clear">Unpin</span> }
+            @else { <span i18n="@@polish16.chart.pin">Compare from here</span> }
+          </button>
+          <button type="button" class="latest" [disabled]="reader.following" (click)="reader.select(reader.last, true)"><span i18n="@@polish16.chart.latest">Latest</span></button>
+        </div>
+        <footer>
+          <span class="period-info">
+            @if (reader.anchor) { <span i18n="@@polish16.chart.interval">Selected interval</span> }
+            @else { <span i18n="@@polish16.chart.window">All samples</span> }
+            @if (timespan !== '2h' || point.count % 1 !== 0 || (reader.anchor && reader.anchor.count % 1 !== 0)) { · <span i18n="@@polish16.chart.mean">May include averages</span> }
+          </span>
+          <button type="button" class="csv" (click)="exportData()">↓ CSV</button>
+        </footer>
+        @if (discarded) { <div class="omitted"><span i18n="@@polish16.chart.discarded">Duplicate or invalid samples skipped</span> {{ discarded | number }}</div> }
+        @if (reader.expired) { <div class="expired" role="status"><span i18n="@@polish16.chart.expired">A selected sample left the time window.</span></div> }
+      </section>
+    }
+  }
+</section>
+
+@if (!loadFailed && !isLoading) {
+  <section class="card">
+    <header class="card-header">
+      <div class="plot-name">
+        <span i18n="@@charts.flow">Transaction throughput</span>
+        <small class="flow-rate">{{ mempoolStats[0].vbytes_per_second | number:(mempoolStats[0].vbytes_per_second < 0.01 ? '1.0-8' : '1.0-2') }} B/s</small>
+        <button type="button" class="btn download" aria-label="Download throughput as SVG" i18n-aria-label="@@polish.charts.downloadFlow" [disabled]="isLoading || !mempoolStats.length"
+          (click)="onSaveChart('incoming')" title="Download chart" i18n-title="@@charts.download">
+          <fa-icon [icon]="['fas', 'download']" [fixedWidth]="true"></fa-icon>
+        </button>
+      </div>
+      @if (mempoolStats.length >= 10) {
+        <span class="average-key">
+          <span i18n="@@charts.movingAverage">Moving average</span>
+          <span class="window-width">{{ windowWidth }} <span i18n="@@polish.charts.window">samples</span></span>
+        </span>
+      }
+      <label class="limit-spikes" title="The chart scale stops at four times the median. Sample values stay unchanged." i18n-title="@@polish.charts.capRule">
+        <input type="checkbox" [checked]="outlierCappingEnabled" id="hide-outliers" (change)="onOutlierToggleChange($event)">
+        <span i18n="@@charts.limit">Cap outliers</span>
+        @if (outlierCappingEnabled) {
+          <span class="cap-value" role="status">
+            @if (cap) { ≤ {{ cap | number:'1.0-8' }} B/s · <span i18n="@@polish16.chart.limited">Above cap</span> {{ clipped | number }} }
+            @else { <span i18n="@@polish.charts.noCap">No cap needed</span> }
+          </span>
+        }
+      </label>
+    </header>
+    <div class="plot" [style.height.px]="chartHeight + 100">
+      <app-incoming-transactions-graph #incominggraph (click)="readPoint($event, incominggraph.chartInstance)"
+        [utc]="utc" [markerAt]="!readerOpen || reader.following ? null : reader.selected.at" [height]="chartHeight" [left]="56" [right]="18" template="advanced"
+        [windowPreferenceOverride]="timespan" [data]="mempoolTransactionsWeightPerSecondData"
+        [ceiling]="cap" [isLoading]="isLoading"></app-incoming-transactions-graph>
+    </div>
+  </section>
+}

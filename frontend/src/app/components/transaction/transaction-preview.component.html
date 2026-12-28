@@ -1,6 +1,10 @@
 <div class="box preview-box" *ngIf="tx && !error">
   <app-preview-title>
-    <span i18n="shared.transaction">Transaction</span>
+    @if (isSystemRecord(tx)) {
+      <span i18n="@@opcat.systemRecord">System record #0</span>
+    } @else {
+      <span i18n="shared.transaction">Transaction</span>
+    }
   </app-preview-title>
   <div class="row d-flex justify-content-between full-width-row">
     <div class="title-wrapper">
@@ -20,7 +24,13 @@
       </ng-template>
     </span>
     <span class="field col-sm-4 text-center"><ng-container *ngIf="transactionTime > 0">&lrm;{{ transactionTime * 1000 | date:'yyyy-MM-dd HH:mm' }}</ng-container></span>
-    <span class="field col-sm-4 text-right"><span class="label" i18n="transaction.fee|Transaction fee">Fee</span> {{ tx.fee | number }} <span class="symbol" i18n="shared.sats">sats</span></span>
+    <span class="field col-sm-4 text-right">
+      @if (!isSystemRecord(tx)) {
+        <span class="label" i18n="transaction.fee|Transaction fee">Fee</span>
+        @if (userFee(tx) !== null) { {{ tx.fee | number }} <span class="symbol" i18n="shared.sats">sats</span> }
+        @else { — }
+      }
+    </span>
   </div>
 
 
@@ -31,7 +41,7 @@
         <span [innerHTML]="'&lrm;' + (tx.size | bytes: 2)"></span>
         <span [innerHTML]="'&lrm;' + (tx.weight | wuBytes: 2)"></span>
       </p>
-      <p class="field" *ngIf="!isCoinbase(tx)">
+      <p class="field" *ngIf="tx.feePerVsize != null && !isSystemRecord(tx)">
         <app-fee-rate [fee]="tx.feePerVsize"></app-fee-rate>
       </p>
     </div>
@@ -39,7 +49,7 @@
       <ng-container [ngSwitch]="extraData">
         <div class="opreturns" *ngSwitchCase="'coinbase'">
             <div class="opreturn-row">
-              <span class="label" i18n="transactions-list.coinbase">Coinbase</span>
+              <span class="label" i18n="@@opcat.rawScript">Raw script</span>
               <span class="message">{{ tx.vin[0].scriptsig | hex2ascii }}</span>
             </div>
         </div>

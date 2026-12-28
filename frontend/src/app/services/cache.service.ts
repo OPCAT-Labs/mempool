@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
-import { firstValueFrom, Subject, Subscription} from 'rxjs';
+import { firstValueFrom, Subject } from 'rxjs';
+import { feedWindow } from '@app/shared/block-feed';
 import { Transaction } from '@interfaces/electrs.interface';
 import { BlockExtended } from '@interfaces/node-api.interface';
 import { StateService } from '@app/services/state.service';
@@ -21,8 +22,7 @@ export class CacheService {
   blockHashCache: { [hash: string]: BlockExtended } = {};
   blockCache: { [height: number]: BlockExtended } = {};
   blockLoading: { [height: number]: boolean } = {};
-  copiesInBlockQueue: { [height: number]: number } = {};
-  blockPriorities: number[] = [];
+  private readonly blockPriorities = new Set<number>();
 
   constructor(
     private stateService: StateService,
@@ -44,14 +44,14 @@ export class CacheService {
     });
   }
 
-  setTxCache(transactions) {
+  setTxCache(transactions: Transaction[]): void {
     this.txCache = {};
     transactions.forEach(tx => {
       this.txCache[tx.txid] = tx;
     });
   }
- 
-  getTxFromCache(txid) {
+
+  getTxFromCache(txid: string): Transaction | null {
     if (this.txCache && this.txCache[txid]) {
       return this.txCache[txid];
     } else {
@@ -59,78 +59,80 @@ export class CacheService {
     }
   }
 
-  addBlockToCache(block: BlockExtended) {
+  addBlockToCache(block: BlockExtended): void {
     if (!this.blockHashCache[block.id]) {
+      const previous = this.blockCache[block.height];
+      if (previous) { delete this.blockHashCache[previous.id]; }
       this.blockHashCache[block.id] = block;
       this.blockCache[block.height] = block;
       this.bumpBlockPriority(block.height);
     }
   }
 
-  async loadBlock(height) {
+  async loadBlock(height: number): Promise<void> {
+    if (!Number.isSafeInteger(height) || height < 0) { return; }
     if (!this.blockCache[height] && !this.blockLoading[height]) {
+      const loading = this.blockLoading;
       const chunkSize = 10;
       const maxHeight = Math.ceil(height / chunkSize) * chunkSize;
-      for (let i = 0; i < chunkSize; i++) {
+      for (let i = 0; i < chunkSize && i <= maxHeight; i++) {
         this.blockLoading[maxHeight - i] = true;
       }
-      let result;
+      let result: BlockExtended[] | null = null;
       try {
-        result = await firstValueFrom(this.apiService.getBlocks$(maxHeight));
-      } catch (e) {
-        console.log("failed to load blocks: ", e.message);
+        const rows = await firstValueFrom(this.apiService.getBlocks$(maxHeight));
+        result = feedWindow(rows, height);
+      } catch {
+        // A failed prefetch must release the chunk for the next visit.
       }
-      if (result && result.length) {
+      // A reset owns a different pending table, even after switching back.
+      // Never clear its requests or let late HTTP data replace a live block.
+      if (loading !== this.blockLoading) { return; }
+      if (result && result[0].height <= maxHeight && result[result.length - 1].height <= height) {
         result.forEach(block => {
-          if (this.blockLoading[block.height]) {
+          if (block.height > maxHeight - chunkSize && !this.blockCache[block.height] && !this.blockHashCache[block.id]) {
             this.addBlockToCache(block);
             this.loadedBlocks$.next(block);
           }
         });
       }
-      for (let i = 0; i < chunkSize; i++) {
+      for (let i = 0; i < chunkSize && i <= maxHeight; i++) {
         delete this.blockLoading[maxHeight - i];
       }
       this.clearBlocks();
-    } else {
+    } else if (this.blockCache[height]) {
       this.bumpBlockPriority(height);
     }
   }
 
-  // increase the priority of a block, to delay removal
-  bumpBlockPriority(height) {
-    this.blockPriorities.push(height);
-    this.copiesInBlockQueue[height] = (this.copiesInBlockQueue[height] || 0) + 1;
+  // Refresh insertion order without allocating an entry per cache hit.
+  private bumpBlockPriority(height: number): void {
+    this.blockPriorities.delete(height);
+    this.blockPriorities.add(height);
   }
 
   // remove lowest priority blocks from the cache
-  clearBlocks() {
-    while (Object.keys(this.blockCache).length > (BLOCK_CACHE_SIZE + KEEP_RECENT_BLOCKS) && this.blockPriorities.length > KEEP_RECENT_BLOCKS) {
-      const height = this.blockPriorities.shift();
-      if (this.copiesInBlockQueue[height] > 1) {
-        this.copiesInBlockQueue[height]--;
-      } else if ((this.tip - height) < KEEP_RECENT_BLOCKS) {
-        this.bumpBlockPriority(height);
-      } else {
-        const block = this.blockCache[height];
-        delete this.blockCache[height];
-        delete this.blockHashCache[block.id];
-        delete this.copiesInBlockQueue[height];
-      }
+  clearBlocks(): void {
+    for (const height of this.blockPriorities) {
+      if (this.blockPriorities.size <= BLOCK_CACHE_SIZE + KEEP_RECENT_BLOCKS) { break; }
+      if (height <= this.tip && this.tip - height < KEEP_RECENT_BLOCKS) { continue; }
+      const block = this.blockCache[height];
+      delete this.blockCache[height];
+      delete this.blockHashCache[block.id];
+      this.blockPriorities.delete(height);
     }
   }
 
   // remove all blocks from the cache
-  resetBlockCache() {
+  resetBlockCache(): void {
     this.blockHashCache = {};
     this.blockCache = {};
     this.apiService.blockAuditLoaded = {};
     this.blockLoading = {};
-    this.copiesInBlockQueue = {};
-    this.blockPriorities = [];
+    this.blockPriorities.clear();
   }
 
-  getCachedBlock(height) {
+  getCachedBlock(height: number): BlockExtended | undefined {
     return this.blockCache[height];
   }
 }

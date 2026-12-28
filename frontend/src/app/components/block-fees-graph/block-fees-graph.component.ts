@@ -1,16 +1,11 @@
+import { BlockSamples } from '../graphs/block-samples';
+import { measurement } from '../graphs/graph-series';
+import { MiningChart } from '@components/graphs/mining-chart';
 import { ChangeDetectionStrategy, Component, Inject, Input, LOCALE_ID, OnInit } from '@angular/core';
 import { echarts, EChartsOption } from '@app/graphs/echarts';
-import { Observable } from 'rxjs';
-import { map, share, startWith, switchMap, tap } from 'rxjs/operators';
 import { ApiService } from '@app/services/api.service';
 import { SeoService } from '@app/services/seo.service';
-import { formatNumber } from '@angular/common';
-import { UntypedFormBuilder, UntypedFormGroup } from '@angular/forms';
 import { download, formatterXAxis } from '@app/shared/graphs.utils';
-import { StorageService } from '@app/services/storage.service';
-import { MiningService } from '@app/services/mining.service';
-import { ActivatedRoute } from '@angular/router';
-import { FiatShortenerPipe } from '@app/shared/pipes/fiat-shortener.pipe';
 import { FiatCurrencyPipe } from '@app/shared/pipes/fiat-currency.pipe';
 import { StateService } from '@app/services/state.service';
 
@@ -29,101 +24,70 @@ import { StateService } from '@app/services/state.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BlockFeesGraphComponent implements OnInit {
-  @Input() right: number | string = 45;
-  @Input() left: number | string = 75;
+  @Input() right: number | string = 22;
+  @Input() left: number | string = 12;
 
-  miningWindowPreference: string;
-  radioGroupForm: UntypedFormGroup;
+  readonly range = new MiningChart('24h');
+  get timespan(): string { return this.range.period; }
+  get isLoading(): boolean { return this.range.loading; }
 
   chartOptions: EChartsOption = {};
   chartInitOptions = {
     renderer: 'svg',
   };
 
-  statsObservable$: Observable<any>;
-  isLoading = true;
-  formatNumber = formatNumber;
-  timespan = '';
-  chartInstance: any = undefined;
+  chartInstance: echarts.ECharts = undefined;
 
   currency: string;
+  samples: BlockSamples;
+  latest = '';
 
   constructor(
     @Inject(LOCALE_ID) public locale: string,
     private seoService: SeoService,
     private apiService: ApiService,
-    private formBuilder: UntypedFormBuilder,
-    private storageService: StorageService,
-    private miningService: MiningService,
     public stateService: StateService,
-    private route: ActivatedRoute,
-    private fiatShortenerPipe: FiatShortenerPipe,
     private fiatCurrencyPipe: FiatCurrencyPipe,
   ) {
-    this.radioGroupForm = this.formBuilder.group({ dateSpan: '1y' });
-    this.radioGroupForm.controls.dateSpan.setValue('1y');
     this.currency = 'USD';
   }
 
   ngOnInit(): void {
     this.seoService.setTitle($localize`:@@6c453b11fd7bd159ae30bc381f367bc736d86909:Block Fees`);
-    this.seoService.setDescription($localize`:@@meta.description.bitcoin.graphs.block-fees:See the average mining fees earned per Bitcoin block visualized in BTC and USD over time.`);
-    this.miningWindowPreference = this.miningService.getDefaultTimespan('1m');
-    this.radioGroupForm = this.formBuilder.group({ dateSpan: this.miningWindowPreference });
-    this.radioGroupForm.controls.dateSpan.setValue(this.miningWindowPreference);
-
-    this.route
-      .fragment
-      .subscribe((fragment) => {
-        if (['1m', '3m', '6m', '1y', '2y', '3y', 'all'].indexOf(fragment) > -1) {
-          this.radioGroupForm.controls.dateSpan.setValue(fragment, { emitEvent: false });
-        }
-      });
-
-    this.statsObservable$ = this.radioGroupForm.get('dateSpan').valueChanges
-      .pipe(
-        startWith(this.radioGroupForm.controls.dateSpan.value),
-        switchMap((timespan) => {
-          this.isLoading = true;
-          this.storageService.setValue('miningWindowPreference', timespan);
-          this.timespan = timespan;
-          this.isLoading = true;
-          return this.apiService.getHistoricalBlockFees$(timespan)
-            .pipe(
-              tap((response) => {
-                this.prepareChartOptions({
-                  blockFees: response.body.map(val => [val.timestamp * 1000, val.avgFees / 100000000, val.avgHeight]),
-                  blockFeesFiat: response.body.filter(val => val[this.currency] > 0).map(val => [val.timestamp * 1000, val.avgFees / 100000000 * val[this.currency], val.avgHeight]),
-                });
-                this.isLoading = false;
-              }),
-              map((response) => {
-                return {
-                  blockCount: parseInt(response.headers.get('x-total-count'), 10),
-                };
-              }),
-            );
-        }),
-        share()
-      );
+    this.seoService.setDescription($localize`:@@meta.description.bitcoin.graphs.block-fees:See how the average fee per block changes over time, in satoshis.`);
+    this.range.bind(
+      period => this.apiService.getHistoricalBlockFees$(period),
+      response => {
+        // The API already returns satoshis. Keep fractional bucket averages intact.
+        this.samples = new BlockSamples('fees', response.body);
+        this.latest = this.samples.point ? new Intl.NumberFormat(this.locale, { maximumSignificantDigits: 9 })
+          .format(this.samples.point.value) + ' sat' : '';
+        this.prepareChartOptions({
+          blockFees: this.samples.rows.map(row => [row.time * 1000, row.value, row.height]),
+          blockFeesFiat: this.samples.rows.map(row => [row.time * 1000, row.extra, row.height]),
+        });
+      },
+    );
   }
 
-  prepareChartOptions(data) {
-    let title: object;
-    if (data.blockFees.length === 0) {
-      title = {
-        textStyle: {
-          color: 'grey',
-          fontSize: 15
-        },
-        text: $localize`:@@23555386d8af1ff73f297e89dd4af3f4689fb9dd:Indexing blocks`,
-        left: 'center',
-        top: 'center'
-      };
+  prepareChartOptions(data): void {
+    if (!data.blockFees.length) {
+      this.chartOptions = {};
+      return;
     }
 
+    const hasFiat = data.blockFeesFiat.some(row => row[1] !== null);
+    const average = $localize`:@@1d9f405ab98a5f79d98b439de29fc8baca46b97c:Avg Block Fees`;
+    const satSeries = average + ' (sat)';
+    const fiatSeries = this.currency;
+    const sat = new Intl.NumberFormat(this.locale, { maximumSignificantDigits: 9 });
+    const fiatAxis = new Intl.NumberFormat(this.locale, {
+      style: 'currency', currency: this.currency, currencyDisplay: 'narrowSymbol', maximumSignificantDigits: 4,
+    });
+
     this.chartOptions = {
-      title: title,
+      // SVG export reads the rendered background, not getDataURL's canvas option.
+      backgroundColor: '#101b2f',
       color: [
         new echarts.graphic.LinearGradient(0, 0, 0, 1, [
           { offset: 0, color: '#FDD835' },
@@ -137,13 +101,17 @@ export class BlockFeesGraphComponent implements OnInit {
       animation: false,
       grid: {
         top: 30,
-        bottom: 80,
+        bottom: 64,
+        containLabel: true,
         right: this.right,
         left: this.left,
       },
       tooltip: {
-        show: !this.isMobile(),
+        show: true,
         trigger: 'axis',
+        triggerOn: 'mousemove|click',
+        confine: true,
+        transitionDuration: 0,
         axisPointer: {
           type: 'line'
         },
@@ -155,118 +123,113 @@ export class BlockFeesGraphComponent implements OnInit {
           align: 'left',
         },
         borderColor: '#000',
-        formatter: function (data) {
+        formatter: (data): string => {
           if (data.length <= 0) {
             return '';
           }
           let tooltip = `<b style="color: white; margin-left: 2px">
-            ${formatterXAxis(this.locale, this.timespan, parseInt(data[0].axisValue, 10))}</b><br>`;
+            ${this.samples.utc ? new Date(data[0].data[0]).toISOString().slice(0, 19).replace('T', ' ') + ' UTC' : formatterXAxis(this.locale, this.timespan, parseInt(data[0].axisValue, 10))}</b><br>`;
 
           for (const tick of data) {
+            if (!measurement(tick.data[1])) { continue; }
             if (tick.seriesIndex === 0) {
-              tooltip += `${tick.marker} ${tick.seriesName}: ${formatNumber(tick.data[1], this.locale, '1.3-3')} BTC<br>`;
+              tooltip += `${tick.marker} ${average}: ${sat.format(tick.data[1])} sat<br>`;
             } else if (tick.seriesIndex === 1) {
-              tooltip += `${tick.marker} ${tick.seriesName}: ${this.fiatCurrencyPipe.transform(tick.data[1], null, this.currency) }<br>`;
+              tooltip += `${tick.marker} ${this.currency}: ${this.fiatCurrencyPipe.transform(tick.data[1], '1.2-8', this.currency)}<br>`;
             }
           }
 
-          tooltip += `<small>* On average around block ${data[0].data[2]}</small>`;
+          const height = data[0].data[2];
+          if (Number.isFinite(height)) {
+            tooltip += '<small>' + $localize`Around block: ${Math.round(height)}` + '</small>';
+          }
           return tooltip;
-        }.bind(this)
+        }
       },
-      xAxis: data.blockFees.length === 0 ? undefined :
-      {
+      xAxis: {
         type: 'time',
         splitNumber: this.isMobile() ? 5 : 10,
         axisLabel: {
           hideOverlap: true,
+          color: '#a8bad7',
+          showMaxLabel: this.isMobile() && !hasFiat ? false : undefined,
         }
       },
-      legend: data.blockFees.length === 0 ? undefined : {
-        data: [
-          {
-            name: 'Fees BTC',
-            inactiveColor: 'rgb(110, 112, 121)',
-            textStyle: {
-              color: 'white',
-            },
-            icon: 'roundRect',
-          },
-          {
-            name: 'Fees ' + this.currency,
-            inactiveColor: 'rgb(110, 112, 121)',
-            textStyle: {
-              color: 'white',
-            },
-            icon: 'roundRect',
-          },
-        ],
+      legend: {
+        selectedMode: hasFiat,
+        itemWidth: 14,
+        itemHeight: 10,
+        data: (hasFiat ? [satSeries, fiatSeries] : [satSeries]).map(name => ({
+          name,
+          inactiveColor: 'rgb(110, 112, 121)',
+          textStyle: { color: 'white' },
+          icon: 'roundRect',
+        })),
       },
-      yAxis: data.blockFees.length === 0 ? undefined : [
+      yAxis: [
         {
           type: 'value',
           axisLabel: {
-            color: 'rgb(110, 112, 121)',
-            formatter: (val) => {
-              return `${val} BTC`;
-            }
+            color: '#9daec6',
+            formatter: (val): string => sat.format(val) + ' sat',
           },
           splitLine: {
             lineStyle: {
               type: 'dotted',
-              color: 'var(--transparent-fg)',
+              color: '#a8bad7',
               opacity: 0.25,
             }
           },
         },
-        {
-          type: 'value',
-          position: 'right',
+        ...(hasFiat ? [{
+          type: 'value' as const,
+          position: 'right' as const,
           axisLabel: {
-            color: 'rgb(110, 112, 121)',
-            formatter: function(val) {
-              return this.fiatShortenerPipe.transform(val, null, this.currency);
-            }.bind(this)
+            color: '#9daec6',
+            formatter: (val: number): string => fiatAxis.format(val),
           },
           splitLine: {
             show: false,
           },
-        },
+        }] : []),
       ],
-      series: data.blockFees.length === 0 ? undefined : [
+      series: [
         {
           legendHoverLink: false,
           zlevel: 0,
           yAxisIndex: 0,
-          name: 'Fees BTC',
+          name: satSeries,
           data: data.blockFees,
           type: 'line',
-          smooth: 0.25,
-          symbol: 'none',
+          smooth: false,
+          showSymbol: data.blockFees.length === 1,
+          symbol: 'circle',
           lineStyle: {
             width: 1,
             opacity: 1,
           }
         },
-        {
+        ...(hasFiat ? [{
           legendHoverLink: false,
           zlevel: 1,
           yAxisIndex: 1,
-          name: 'Fees ' + this.currency,
+          name: fiatSeries,
           data: data.blockFeesFiat,
-          type: 'line',
-          smooth: 0.25,
-          symbol: 'none',
+          type: 'line' as const,
+          smooth: false,
+          showSymbol: data.blockFeesFiat.filter(row => row[1] !== null).length === 1,
+          symbol: 'circle',
           lineStyle: {
             width: 2,
             opacity: 1,
           }
-        },
+        }] : []),
       ],
-      dataZoom: data.blockFees.length === 0 ? undefined : [{
+      dataZoom: [{
         type: 'inside',
         realtime: true,
         zoomLock: true,
+        zoomOnMouseWheel: false,
         maxSpan: 100,
         minSpan: 5,
         moveOnMouseMove: false,
@@ -291,29 +254,20 @@ export class BlockFeesGraphComponent implements OnInit {
     };
   }
 
-  onChartInit(ec) {
+  onChartInit(ec: echarts.ECharts): void {
     this.chartInstance = ec;
   }
 
-  isMobile() {
+  isMobile(): boolean {
     return (window.innerWidth <= 767.98);
   }
 
-  onSaveChart() {
-    // @ts-ignore
-    const prevBottom = this.chartOptions.grid.bottom;
-    const now = new Date();
-    // @ts-ignore
-    this.chartOptions.grid.bottom = 40;
-    this.chartOptions.backgroundColor = 'var(--active-bg)';
-    this.chartInstance.setOption(this.chartOptions);
+  onSaveChart(): void {
+    if (!this.chartInstance || this.isLoading || this.range.failed || !this.chartOptions.series) {
+      return;
+    }
     download(this.chartInstance.getDataURL({
-      pixelRatio: 2,
       excludeComponents: ['dataZoom'],
-    }), `block-fees-${this.timespan}-${Math.round(now.getTime() / 1000)}.svg`);
-    // @ts-ignore
-    this.chartOptions.grid.bottom = prevBottom;
-    this.chartOptions.backgroundColor = 'none';
-    this.chartInstance.setOption(this.chartOptions);
+    }), `block-fees-${this.timespan}-${Math.round(Date.now() / 1000)}.svg`);
   }
 }

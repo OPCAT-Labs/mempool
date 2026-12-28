@@ -1,0 +1,182 @@
+<div class="seen-top">
+  <h2>
+    <span i18n="@@land700.batch">Tracked transactions</span>
+    <span class="sample-summary" role="status"
+      ><b>{{ found.size }} / {{ source.length }}</b>
+      <span i18n="@@land700.matched">matched in sample</span></span
+    >
+  </h2>
+  <button
+    type="button"
+    class="save-observed"
+    (click)="save()"
+    [disabled]="!latest.length || !visible.length"
+  >
+    @if (visible.length < source.length) { <span i18n="@@polish16.home.filtered">Export results</span> · CSV ↓ }
+    @else { <span i18n="@@land700.save">Export sample · CSV ↓</span> }
+  </button>
+  <button type="button" class="seen-exit" (click)="leave.emit()" i18n="@@land700.exit">Back to recent</button>
+</div>
+@if (displaced !== null) {
+  <div role="status" class="displaced">
+    #{{ displaced }} <span i18n="@@land700.changed">Block changed. Previous matches withdrawn.</span>
+  </div>
+}
+@if (!latest.length) {
+  <div class="seen-gap displaced" role="status" i18n="@@land700.gap">
+    Waiting for a continuous block window
+  </div>
+} @else {
+  <div class="seen-meta">
+    <span class="seen-tip" dir="ltr"
+      ><span i18n="@@land700.tip">Tip checked</span> #{{ latest[0]?.height }}</span
+    >
+    @for (b of latest; track b.id) {
+      @if (summaries.get(b.id) === null) {
+        <span class="miss-block"
+          >#{{ b.height }} <span i18n="@@land700.missing">Not checked</span>
+          <button class="retry-block" type="button" (click)="retryBlock(b)" i18n="@@land700.retry">
+            Retry
+          </button></span
+        >
+      }
+    }
+    @if (missing.length > 1) {
+      <button type="button" class="retry-block retry-all" (click)="retryMissing()"><span i18n="@@polish16.home.retry">Retry all failed</span> · {{missing.length}}</button>
+    }
+    <span class="first-key" i18n="@@land700.firstKey">Initial = block in starting window</span>
+    <span class="seen-ready"
+      ><span i18n="@@land700.ready">Block summaries</span> {{ complete }} / {{ latest.length }}</span
+    >
+  </div>
+  <div class="land-strip" dir="ltr">
+    @for (b of latest; track b.id) {
+      <button
+        type="button"
+        class="land-cell"
+        [attr.aria-pressed]="activeId === b.id"
+        [attr.title]="b.id"
+        [attr.aria-label]="'#' + b.height + ' · ' + (summaries.get(b.id) ? matchedLabel + ' ' + hits(b) : unreadLabel)"
+        [disabled]="!hits(b)"
+        (click)="activate(b.id)"
+        [class.has-hits]="hits(b) > 0"
+      >
+        <span>#{{ b.height }}</span>
+        <span class="ticks" aria-hidden="true">
+          @for (t of source; track $index) {
+            <i [class.on]="found.get(t.txid.toLowerCase())?.id === b.id"></i>
+          }
+        </span>
+        <strong>{{ summaries.get(b.id) ? hits(b) : '—' }}</strong>
+      </button>
+    }
+  </div>
+}
+<div class="tracking-tools">
+  <div class="tracking-tabs">
+    <button type="button" [attr.aria-pressed]="!activeId && mode === 'all'" (click)="filterBy('all')"><span i18n="@@polish16.home.all">All</span> {{source.length}}</button>
+    <button type="button" [attr.aria-pressed]="!activeId && mode === 'matched'" (click)="filterBy('matched')"><span i18n="@@polish16.home.matched">Matched</span> {{found.size}}</button>
+    <button type="button" [attr.aria-pressed]="mode === 'rest'" (click)="filterBy('rest')"><span i18n="@@polish16.home.rest">Unmatched</span> {{source.length - found.size}}</button>
+  </div>
+  <input type="search" [value]="query" (input)="query=$any($event.target).value" maxlength="66" spellcheck="false" autocapitalize="off"
+    i18n-placeholder="@@polish16.home.find" placeholder="Find transaction ID" i18n-aria-label="@@polish16.home.find" aria-label="Find transaction ID">
+  @if (candidates.length > 1 || checking) {
+    <button type="button" class="probe-all" [disabled]="checking" (click)="checkVisible()">
+      @if (checking) { <span i18n="@@land700.checking">Checking…</span> }
+      @else { <span i18n="@@polish16.home.probe">Check with node</span> · {{candidates.length}} }
+    </button>
+  }
+</div>
+@if (mode === 'rest' && visible.length) {
+  <p class="scope-note" i18n="@@polish16.home.scope">No match in these blocks does not establish whether a transaction is confirmed. Check the node for its status.</p>
+}
+@if (visible.length) {
+  <div class="tracking-total" role="status">
+    @if (activeId) {
+      <button type="button" (click)="resetView()" class="clear-sample"><span i18n="@@polish16.home.clearBlock">Clear block</span> ×</button>
+    }
+    <span><span i18n="@@polish16.home.shown">Shown</span> {{visible.length}} / {{source.length}}</span>
+    <span>{{(total(visible,'vsize') | number) ?? '—'}} B</span>
+    <span><span i18n="@@polish16.home.fees">Fees</span> {{(total(visible,'fee') | number) ?? '—'}} sat</span>
+  </div>
+}
+@for (row of visible; track row.txid) {
+  <div class="seen-row" [class.landed]="activeId && found.get(row.txid.toLowerCase())?.id === activeId">
+    <span class="seen-no">{{ source.indexOf(row) + 1 | number: '2.0-0' }}</span>
+    <a class="seen-id" [routerLink]="['/tx' | relativeUrl, row.txid]" [title]="row.txid" [attr.aria-label]="row.txid" dir="ltr"
+      >{{ row.txid.slice(0, 8) }}…{{ row.txid.slice(-6) }}</a
+    >
+    @if (found.get(row.txid.toLowerCase()); as b) {
+      <span class="when-seen" [class.before-start]="firstIds.has(b.id)">
+        @if (firstIds.has(b.id)) {
+          <span i18n="@@land700.first">Initial</span>
+        } @else {
+          <span i18n="@@land700.after">Later</span>
+        }
+      </span>
+      <a class="seal" [routerLink]="['/block' | relativeUrl, b.id]"
+        ><span i18n="@@land700.in">In block</span> #{{ b.height }}</a
+      >
+      <a
+        class="seen-pos"
+        [routerLink]="['/block' | relativeUrl, b.id]"
+        [queryParams]="{ spend: positions.get(row.txid.toLowerCase()) }"
+        title="Same-block references"
+        i18n-title="@@land700.ref"
+        ><span i18n="@@land700.pos">Position</span> <b>#{{ positions.get(row.txid.toLowerCase()) }}</b></a
+      >
+    } @else if (conflicts.has(row.txid.toLowerCase())) {
+      <span class="unverified conflicted" i18n="@@land700.clash">Conflicting summaries</span>
+    } @else {
+      <div class="node-status unverified">
+        @switch (probes.get(row.txid)) {
+          @case ('reported') {
+            @if (reported.get(row.txid); as result) {
+              <a class="node-outside" [routerLink]="['/block' | relativeUrl, result.hash]"
+                ><span i18n="@@land700.outside">Node · outside window</span> #{{ result.height }}</a
+              >
+            }
+          }
+          @case ('conflict') {
+            <span i18n="@@land700.differ">Node and window differ</span>
+          }
+          @case ('pending') {
+            <span class="checked-state" i18n="@@land700.pending">Node reports unconfirmed</span>
+          }
+          @case ('loading') {
+            <span i18n="@@land700.checking">Checking…</span>
+          }
+          @case ('unknown') {
+            <span class="checked-state" i18n="@@land700.unknown">Node status unknown</span>
+          }
+          @default {
+            <span i18n="@@land700.notSeen">Unverified</span>
+          }
+        }
+        @if (checkedAt.get(row.txid); as at) {
+          <time
+            class="when-checked"
+            [attr.datetime]="at | date: 'yyyy-MM-ddTHH:mm:ssZ'"
+            [title]="at | date: 'medium'"
+            >{{ at | date: 'HH:mm:ss' }}</time
+          >
+        }
+        <button
+          type="button"
+          class="probe-status"
+          [disabled]="checking || probes.get(row.txid) === 'loading'"
+          (click)="checkStatus(row.txid)"
+          i18n="@@land700.probe"
+        >
+          Check node
+        </button>
+      </div>
+    }
+    <span class="seen-bytes">{{ (valid(row.vsize, 1) | number) ?? '—' }} B</span>
+    <span class="seen-fee">{{ (valid(row.fee) | number) ?? '—' }} sat</span>
+  </div>
+} @empty {
+  <div class="tracking-empty" role="status"><span i18n="@@polish16.home.empty">No matching transactions</span>
+    <button type="button" (click)="resetView()"><span i18n="@@polish16.home.reset">Show all</span></button>
+  </div>
+}

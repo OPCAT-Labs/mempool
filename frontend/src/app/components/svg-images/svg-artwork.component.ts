@@ -1,0 +1,21 @@
+import { CommonModule } from '@angular/common';
+import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
+
+@Component({
+  selector: 'app-svg-artwork',
+  standalone: true,
+  imports: [CommonModule],
+  templateUrl: './svg-images.component.html',
+  styleUrls: ['./svg-images.component.scss'],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class SvgArtworkComponent {
+  randomId = Math.floor(Math.random() * 10000);
+  @Input() name: string;
+  @Input() class: string;
+  @Input() style: string;
+  @Input() width: string;
+  @Input() height: string;
+  @Input() viewBox: string;
+  @Input() fill: string;
+}

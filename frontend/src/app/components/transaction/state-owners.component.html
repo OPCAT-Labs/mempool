@@ -1,0 +1,59 @@
+@if (ledger.missing || ledger.invalid) {
+  <p role="status" class="text-warning">
+    @if (ledger.invalid) { <span i18n="@@polish17.tx.invalid">Cannot calculate net changes with inconsistent quantities.</span> }
+    @else { <span i18n="@@polish17.tx.missing">Net changes unavailable · states missing an owner</span> {{ ledger.missing }} }
+  </p>
+} @else {
+  <div class="reader-head">
+    <span i18n="@@polish17.tx.change">Net change in decoded states</span>
+    <strong dir="ltr" class="ledger-net">{{ amount(ledger.total, true) }}</strong>
+    <button type="button" class="toggle-raw" [attr.aria-pressed]="raw" (click)="raw = !raw" i18n="@@pulse.block.units">Base units</button>
+  </div>
+  <div class="reader-head filters">
+    <button type="button" class="increased" [attr.aria-pressed]="direction === 1" (click)="filter(direction === 1 ? 0 : 1)"
+      i18n="@@polish17.tx.increased">Net gain</button>
+    <button type="button" class="decreased" [attr.aria-pressed]="direction === -1" (click)="filter(direction === -1 ? 0 : -1)"
+      i18n="@@polish17.tx.decreased">Net loss</button>
+    <button type="button" class="magnitude" [attr.aria-pressed]="changed" (click)="changed = !changed; filter(direction)"
+      i18n="@@polish17.tx.magnitude">Largest change first</button>
+    <button type="button" class="save-owners" (click)="download()" [disabled]="!rows.length"
+      i18n="@@polish17.tx.ownerCSV">Filtered · base units CSV</button>
+  </div>
+  <div class="reader-head" role="status">
+    <span i18n="@@polish17.tx.count">Matching owners</span> {{ rows.length }} / {{ ledger.rows.length }}
+    @if (direction) { <button type="button" (click)="filter(0)" i18n="@@polish17.tx.all">Show all</button> }
+  </div>
+  @for (row of rows | slice:0:limit; track row.key) {
+    <article class="owner-line">
+      <div class="reader-head">
+        @if (row.key | catOwnerAddress; as address) {
+          @if (route(address); as path) {
+            <a class="owner-ref" [routerLink]="[path | relativeUrl, address]" [queryParams]="{balance:'cat20'}" dir="ltr">{{ address }}</a>
+          } @else { <code class="owner-ref" dir="ltr">{{ address }}</code> }
+          <app-clipboard [button]="true" [class]="'btn btn-link p-2'" size="large" [text]="address"></app-clipboard>
+        }
+      </div>
+      <div class="amounts">
+        <span><small i18n="@@night.block.input">Input</small><b dir="ltr">{{ amount(row.incoming) }}</b></span>
+        <span><small i18n="@@night.block.output">Output</small><b dir="ltr">{{ amount(row.outgoing) }}</b></span>
+        <span><small i18n="@@polish17.tx.net">Net</small><b class="owner-net" dir="ltr"
+          [class.more]="row.delta > 0" [class.less]="row.delta < 0">{{ amount(row.delta, true) }}</b></span>
+      </div>
+      @if (!localOnly) {
+        <div class="positions">
+          @for (index of row.inputs; track index) {
+            <a class="side-input" [routerLink]="['/tx' | relativeUrl, tx.txid]" queryParamsHandling="preserve"
+              [fragment]="'vin=' + index"><span i18n="@@night.block.input">Input</span> #{{ index }} ↓</a>
+          }
+          @for (index of row.outputs; track index) {
+            <a class="side-output" [routerLink]="['/tx' | relativeUrl, tx.txid]" queryParamsHandling="preserve"
+              [fragment]="'vout=' + index"><span i18n="@@night.block.output">Output</span> #{{ index }} ↓</a>
+          }
+        </div>
+      }
+    </article>
+  }
+  @if (limit < rows.length) {
+    <button type="button" (click)="limit = limit + 8" i18n="@@polish17.tx.moreOwners">Show more owners</button>
+  }
+}

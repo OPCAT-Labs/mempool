@@ -1,15 +1,10 @@
+import { MiningChart } from '@components/graphs/mining-chart';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, Inject, Input, LOCALE_ID, OnInit, HostBinding } from '@angular/core';
-import { EChartsOption } from '@app/graphs/echarts';
-import { Observable } from 'rxjs';
-import { delay, map, retryWhen, share, startWith, switchMap, tap } from 'rxjs/operators';
+import { echarts, EChartsOption } from '@app/graphs/echarts';
 import { ApiService } from '@app/services/api.service';
 import { SeoService } from '@app/services/seo.service';
-import { UntypedFormBuilder, UntypedFormGroup } from '@angular/forms';
 import { chartColors, poolsColor } from '@app/app.constants';
-import { StorageService } from '@app/services/storage.service';
-import { MiningService } from '@app/services/mining.service';
 import { download } from '@app/shared/graphs.utils';
-import { ActivatedRoute } from '@angular/router';
 import { StateService } from '@app/services/state.service';
 
 interface Hashrate {
@@ -37,8 +32,9 @@ export class HashrateChartPoolsComponent implements OnInit {
   @Input() right: number | string = 45;
   @Input() left: number | string = 25;
 
-  miningWindowPreference: string;
-  radioGroupForm: UntypedFormGroup;
+  readonly range = new MiningChart('6m');
+  get timespan(): string { return this.range.period; }
+  get isLoading(): boolean { return this.range.loading; }
 
   hashrates: Hashrate[];
   chartOptions: EChartsOption = {};
@@ -48,84 +44,35 @@ export class HashrateChartPoolsComponent implements OnInit {
 
   @HostBinding('attr.dir') dir = 'ltr';
 
-  hashrateObservable$: Observable<any>;
-  isLoading = true;
-  timespan = '';
   chartInstance: any = undefined;
 
   constructor(
     @Inject(LOCALE_ID) public locale: string,
     private seoService: SeoService,
     private apiService: ApiService,
-    private formBuilder: UntypedFormBuilder,
     private cd: ChangeDetectorRef,
-    private storageService: StorageService,
-    private miningService: MiningService,
     public stateService: StateService,
-    private route: ActivatedRoute,
   ) {
-    this.radioGroupForm = this.formBuilder.group({ dateSpan: '1y' });
-    this.radioGroupForm.controls.dateSpan.setValue('1y');
   }
 
   ngOnInit(): void {
-    let firstRun = true;
-
     this.seoService.setTitle($localize`:@@mining.pools-historical-dominance:Pools Historical Dominance`);
     this.seoService.setDescription($localize`:@@meta.descriptions.bitcoin.graphs.hashrate-pools:See Bitcoin mining pool dominance visualized over time: see how top mining pools' share of total hashrate has fluctuated over time.`);
-    this.miningWindowPreference = this.miningService.getDefaultTimespan('6m');
-    this.radioGroupForm = this.formBuilder.group({ dateSpan: this.miningWindowPreference });
-    this.radioGroupForm.controls.dateSpan.setValue(this.miningWindowPreference);
-
-    this.route
-      .fragment
-      .subscribe((fragment) => {
-        if (['6m', '1y', '2y', '3y', 'all'].indexOf(fragment) > -1) {
-          this.radioGroupForm.controls.dateSpan.setValue(fragment, { emitEvent: false });
-        }
-      });
-
-    this.hashrateObservable$ = this.radioGroupForm.get('dateSpan').valueChanges
-      .pipe(
-        startWith(this.radioGroupForm.controls.dateSpan.value),
-        switchMap((timespan) => {
-          if (!firstRun) {
-            this.storageService.setValue('miningWindowPreference', timespan);
-          }
-          this.timespan = timespan;
-          firstRun = false;
-          this.isLoading = true;
-          return this.apiService.getHistoricalPoolsHashrate$(timespan)
-            .pipe(
-              tap((response) => {
-                this.hashrates = response.body;
-                // Prepare series (group all hashrates data point by pool)
-                const series = this.applyHashrates();
-                if (series.length === 0) {
-                  this.cd.markForCheck();
-                  throw new Error();
-                }
-              }),
-              map((response) => {
-                return {
-                  blockCount: parseInt(response.headers.get('x-total-count'), 10),
-                }
-              }),
-              retryWhen((errors) => errors.pipe(
-                delay(60000)
-              ))
-            );
-        }),
-        share()
-      );
+    this.range.bind(
+      period => this.apiService.getHistoricalPoolsHashrate$(period),
+      response => {
+        this.hashrates = response.body;
+        this.applyHashrates();
+      },
+    );
   }
 
   applyHashrates(): any[] {
     const times: { [time: number]: { hashrates: { [pool: string]: Hashrate } } } = {};
-    const pools = {};
+    const pools = Object.create(null);
     for (const hashrate of this.hashrates) {
       if (!times[hashrate.timestamp]) {
-        times[hashrate.timestamp] = { hashrates: {} };
+        times[hashrate.timestamp] = { hashrates: Object.create(null) };
       }
       times[hashrate.timestamp].hashrates[hashrate.poolName] = hashrate;
       if (!pools[hashrate.poolName]) {
@@ -134,17 +81,9 @@ export class HashrateChartPoolsComponent implements OnInit {
     }
 
     const sortedTimes = Object.keys(times).sort((a,b) => parseInt(a) - parseInt(b)).map(time => ({ time: parseInt(time), hashrates: times[time].hashrates }));
-    const lastHashrates = sortedTimes[sortedTimes.length - 1].hashrates;
-    const sortedPools = Object.keys(pools).sort((a,b) => {
-      if (lastHashrates[b]?.share ?? lastHashrates[a]?.share ?? false) {
-        // sort by descending share of hashrate in latest period
-        return (lastHashrates[b]?.share || 0) - (lastHashrates[a]?.share || 0);
-      } else {
-        // tiebreak by pool name
-        b < a;
-      }
-    });
-
+    const lastHashrates = sortedTimes[sortedTimes.length - 1]?.hashrates ?? {};
+    const sortedPools = Object.keys(pools).sort((a, b) =>
+      (lastHashrates[b]?.share || 0) - (lastHashrates[a]?.share || 0) || a.localeCompare(b));
     const series = [];
     const legends = [];
     for (const name of sortedPools) {
@@ -186,7 +125,6 @@ export class HashrateChartPoolsComponent implements OnInit {
       legends: legends,
       series: series,
     });
-    this.isLoading = false;
 
     return series;
   }
@@ -216,7 +154,8 @@ export class HashrateChartPoolsComponent implements OnInit {
         top: this.isMobile() ? 10 : 50,
       },
       tooltip: {
-        show: !this.isMobile(),
+        show: true,
+        confine: true,
         trigger: 'axis',
         axisPointer: {
           type: 'line'
@@ -235,7 +174,7 @@ export class HashrateChartPoolsComponent implements OnInit {
           data.sort((a, b) => b.data[1] - a.data[1]);
           for (const pool of data) {
             if (pool.data[1] > 0) {
-              tooltip += `${pool.marker} ${pool.seriesName}: ${pool.data[1].toFixed(2)}%<br>`;
+              tooltip += `${pool.marker} ${echarts.format.encodeHTML(pool.seriesName)}: ${pool.data[1].toFixed(2)}%<br>`;
             }
           }
           return tooltip;

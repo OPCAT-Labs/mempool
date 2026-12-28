@@ -1,32 +1,27 @@
-.address-text {
-  text-overflow: unset;
-  display: flex;
-  flex-direction: row;
-  align-items: start;
-  position: relative;
+a.address {
+  display: block;
+  min-width: 0;
+  width: fit-content;
+  max-width: 100%;
 
-	font-family: monospace;
-
-  .infix {
-    flex-grow: 0;
-    flex-shrink: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    user-select: none;
-
-    text-decoration: underline 2px;
-  }
-
-  .prefix, .postfix {
-    flex-shrink: 0;
-    flex-grow: 0;
-    user-select: none;
-
-    text-decoration: underline var(--red) 2px;
+  &:focus-visible {
+    outline: 2px solid var(--link-color) !important;
+    outline-offset: 2px;
   }
 }
 
+// Show the differing characters even when two addresses share long ends.
+.address-text {
+  display: flex;
+  align-items: flex-start;
+  font-family: monospace;
+  a { word-break: break-all; }
+  .infix { text-decoration: underline 2px; }
+  .prefix, .postfix { text-decoration: underline var(--red) 2px; }
+}
+
 .poison-alert {
-  margin-left: .5em;
+  flex: none;
+  margin-inline-start: .5em;
   color: var(--yellow);
 }

@@ -1,0 +1,122 @@
+:host { display: block; min-width: 0; margin-block: .5rem; }
+button {
+  min-height: 44px; padding: .4rem .65rem; background: #142f40; border: 1px solid #436078;
+  color: var(--bright); border-radius: .4rem; font: inherit;
+  &:hover { border-color: currentColor; }
+  &:focus-visible { outline: 2px solid var(--bright); outline-offset: 2px; }
+}
+.splice-open {
+  width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .7rem;
+  text-align: start; padding-inline: .8rem;
+  &[aria-expanded=true] { border-radius: .5rem .5rem 0 0; }
+}
+.splice-formula {
+  margin-inline-end: auto; color: var(--dim); font: .82rem monospace;
+  b:first-child { color: var(--meta); }
+  b:last-child { color: var(--mint); }
+}
+.splice-panel { background: #08182a; border-radius: 0 0 .5rem .5rem; padding: .8rem; }
+.splice-size { display: flex; justify-content: space-between; color: var(--dim); font: .8rem monospace; }
+.splice-edges {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-block: .7rem;
+  gap: 1rem; text-align: center; font-size: .82rem; position: relative;
+  &::after {
+    content: ''; position: absolute; inset: 0 auto 0 calc(50% - 1px);
+    border-left: 2px dashed #88a3c1;
+  }
+}
+.splice-prefix { --tone: var(--meta); --wash: #372a28; color: var(--tone); }
+.splice-file { --tone: var(--mint); --wash: #103536; color: var(--tone); }
+.splice-row { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .25rem; margin-top: .4rem; }
+.splice-octet {
+  padding: .5rem 0; color: var(--tone); background: var(--wash); font: 1.08rem monospace;
+  border: 1px solid transparent; border-radius: .28rem;
+}
+.splice-octet {
+  min-width: 0;
+  small { display: block; color: var(--dim); font: .72rem monospace; margin-top: .3rem; }
+  &[aria-pressed=true] {
+    background: var(--tone); color: #061c27;
+    small { color: inherit; }
+  }
+}
+.splice-reading {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: .3rem 1.2rem;
+  font: .81rem/1.4 monospace; color: var(--dim);
+  b { color: var(--bright); }
+}
+.splice-length {
+  color: var(--dim); display: flex; align-items: center; justify-content: center;
+  gap: .3rem .65rem; flex-wrap: wrap; margin-top: .7rem; font: .8rem monospace;
+  .splice-len { color: var(--meta); }
+  .splice-count { color: var(--mint); }
+}
+.splice-length { background: transparent; border-color: var(--line); width: 100%; }
+.splice-math {
+  color: var(--dim); font-size: .8rem; padding: .35rem; text-align: center;
+  code { color: var(--bright); font: .8rem monospace; display: inline-block; margin-inline: .5rem; }
+}
+:host { container-type: inline-size; }
+.splice-size { flex-wrap: wrap; gap: .25rem; align-items: center; }
+.splice-width { background: transparent; color: var(--in); }
+@container (min-width: 610px) {
+  .wide .splice-row { grid-template-columns: repeat(6, minmax(0,1fr)); }
+}
+.splice-actions { margin-top: .55rem; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.splice-raw { color: var(--in); font-size: .8rem; }
+.splice-link {
+  min-height: 44px; display: inline-flex; align-items: center; font-size: .8rem;
+  padding: .3rem .6rem; color: var(--in); text-decoration: underline; text-underline-offset: 3px;
+  &:focus-visible { outline: 2px solid currentColor; }
+}
+.splice-checks { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
+.splice-join { flex: auto; background: var(--mint); color: #072627; font-weight: 650; }
+.splice-proof {
+  margin-top: .65rem; padding: .65rem .8rem; border-left: 3px solid currentColor;
+  color: var(--mint); background: #102e37; font-size: .82rem;
+  &.differs { color: #ffb5a5; background: #33242a; }
+  code { font: .82rem/1.5 monospace; display: block; color: var(--bright); overflow-wrap: anywhere; }
+}
+.splice-commit { background: #2c2845; border-color: #65558b; color: #d5c4ff; margin-top: .5rem; }
+.splice-checks button[aria-pressed=true] { box-shadow: inset 0 -3px currentColor; }
+.splice-hashed { font: .8rem monospace; margin-inline-end: .5rem; }
+.splice-change { color: var(--bright); margin-bottom: .4rem; font: .81rem monospace; }
+.splice-flip { color: var(--meta); }
+.splice-count-diff { margin-inline-start: .6rem; font: .8rem monospace; white-space: nowrap; }
+.splice-agree { color: var(--mint); text-decoration: underline; text-underline-offset: .14rem; }
+.splice-digest > span { display: inline-block; }
+.splice-digest .splice-current { color: #101b2e; background: var(--bright); text-decoration: none; }
+.splice-values {
+  display: flex; flex-wrap: wrap; gap: .2rem .42rem; align-items: center;
+  font: .79rem monospace; color: var(--dim); margin-top: .65rem;
+}
+.splice-calc { color: var(--bright); }
+.splice-state { color: #d5c4ff; }
+.splice-compare {
+  accent-color: var(--out); min-width: 0; width: 100%; flex: 1 1 8rem; height: 44px;
+  &:focus-visible { outline: 2px solid var(--bright); }
+}
+.splice-save { color: var(--meta); background: #372a28; border-color: #7a6050; margin-top: .5rem; }
+.splice-commit { margin-inline-end: .45rem; }
+:host { scroll-margin-top: 6.5rem; }
+@container (max-width: 380px) {
+  .splice-open { display: grid; grid-template-columns: minmax(0,1fr) auto; text-align: start; }
+  .splice-open > :last-child { grid-column: 2; grid-row: 1 / 3; }
+  .splice-panel { padding: .55rem; }
+  .splice-size { display: grid; grid-template-columns: 1fr auto; }
+  .splice-width { grid-column: 2; grid-row: 1 / 3; padding-inline: .4rem; }
+  .splice-actions { justify-content: space-between; gap: .15rem; }
+  .splice-link, .splice-raw { padding-inline: .25rem; font-size: .76rem; }
+  .splice-edges { margin-block: .4rem; gap: .6rem; }
+  .splice-row { gap: .17rem; }
+  .splice-reading { gap: .2rem .65rem; font-size: .76rem; }
+  .splice-length { padding-inline: .2rem; gap: .35rem; font-size: .76rem; }
+  .splice-checks > button { flex-grow: 1; font-size: .8rem; }
+}
+@container (max-width: 420px) {
+  .splice-proof { padding: .6rem; }
+  .splice-proof button { margin-inline: 0; width: 100%; }
+  .splice-compare { flex-basis: 100%; }
+  .splice-digest { margin-top: .3rem; }
+  .splice-values > span, .splice-reading > span { white-space: nowrap; }
+}

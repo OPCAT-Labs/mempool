@@ -1,0 +1,67 @@
+<div class="focus-body">
+  <div class="focus-title">
+    <span i18n="@@polish37.block.scope">Selected user transactions on this page</span>
+    <b><span i18n="@@polish37.block.keys">Addresses &amp; contracts</span> {{entries.length | number}}</b>
+  </div>
+  @if (missing) {
+    <p class="focus-note" role="status">
+      <span i18n="@@polish37.block.missing">Unresolved inputs or outputs</span> · {{missing | number}}.
+      <span i18n="@@polish37.block.partial">Only identified references are included.</span>
+    </p>
+  }
+  @if (!active) {
+    <div class="find">
+      <input #term type="text" [value]="query" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr"
+        placeholder="Address or contract fragment" i18n-placeholder="@@polish37.block.query"
+        aria-label="Address or contract fragment" i18n-aria-label="@@polish37.block.query"
+        (input)="search(term.value)" (keydown.escape)="search(''); $event.stopPropagation()"
+        (keydown.enter)="!$any($event).isComposing && hits.length === 1 && select(hits[0])">
+      @if (query) { <button type="button" class="clear-who" (click)="search(''); term.focus()" i18n="@@polish37.block.clear">Clear</button> }
+    </div>
+    <div class="choices">
+      @for (item of hits.slice(offset, end); track item) {
+        <button type="button" class="who-choice" [title]="item.address" (click)="select(item)">
+          <bdi dir="ltr">{{item.address | shortenString: 20}}</bdi>
+          @if (item.contract) { <small i18n="@@polish37.block.contract">Contract</small> }
+          <strong>{{item.records.size}} TX</strong>
+        </button>
+      } @empty { <span role="status" i18n="@@polish37.block.noHit">No matching address in this selection.</span> }
+    </div>
+  } @else {
+    <div class="chosen">
+      <button type="button" class="who-back" (click)="select(null)">‹ <span i18n="@@polish37.block.list">Addresses</span></button>
+      <a class="who-name" dir="ltr" [routerLink]="[ (active.contract ? '/contract' : '/address') | relativeUrl, active.address ]">{{active.address}}</a>
+      <b>{{active.records.size}} TX</b>
+    </div>
+    <div class="focus-stats">
+      <div><span i18n="@@polish37.block.inSat">Inputs · sat</span><strong dir="ltr">{{(active.vin | number) ?? '—'}}</strong></div>
+      <div><span i18n="@@polish37.block.outSat">Outputs · sat</span><strong dir="ltr">{{(active.vout | number) ?? '—'}}</strong></div>
+      <div><span i18n="@@polish37.block.diff">Out − in · sat</span><strong dir="ltr">{{active.difference > 0 ? '+' : ''}}{{(active.difference | number) ?? '—'}}</strong></div>
+    </div>
+    @if (active.difference === null) { <p class="invalid-amount" i18n="@@polish37.block.amount">Missing or invalid amounts are shown as —.</p> }
+    <div class="ref-tools">
+      <span i18n="@@polish37.block.details">References</span>
+      <button type="button" data-flow="all" [attr.aria-pressed]="filter === 'all'" (click)="narrow('all')" i18n="@@polish37.block.all">All</button>
+      <button type="button" data-flow="vin" [attr.aria-pressed]="filter === 'vin'" (click)="narrow('vin')" i18n="@@polish37.block.in">Inputs</button>
+      <button type="button" data-flow="vout" [attr.aria-pressed]="filter === 'vout'" (click)="narrow('vout')" i18n="@@polish37.block.out">Outputs</button>
+      <button type="button" data-flow="both" [attr.aria-pressed]="filter === 'both'" (click)="narrow('both')" i18n="@@polish37.block.both">Both in one TX</button>
+    </div>
+    <div class="refs" dir="ltr">
+      @for (ref of refs.slice(offset, end); track ref) {
+        <a class="match-trace" [routerLink]="['/tx' | relativeUrl, ref.txid]" [title]="ref.txid"
+          [queryParams]="{showFlow:true,trace:ref.kind+'-'+ref.index}" fragment="flow">
+          <span>#{{ref.record}} · {{ref.kind}} {{ref.index}}</span>
+          <strong>{{(ref.amount | number) ?? '—'}} sat ↗</strong>
+        </a>
+      } @empty { <span role="status" i18n="@@polish37.block.empty">No references in this direction.</span> }
+    </div>
+  }
+  @if (count) {
+    <div class="focus-foot">
+      @if (count > limit) { <button type="button" class="who-prev" (click)="next(-1)" [disabled]="!offset" aria-label="Previous results" i18n-aria-label="@@polish37.block.prev">‹</button> }
+      <bdi role="status" dir="ltr">{{offset + 1}}–{{end}} / {{count}}</bdi>
+      @if (count > limit) { <button type="button" class="who-next" (click)="next(1)" [disabled]="end >= count" aria-label="Next results" i18n-aria-label="@@polish37.block.next">›</button> }
+      @if (active) { <button type="button" class="ref-csv" (click)="exportRefs()"><span i18n="@@polish37.block.export">Export matches</span> · CSV ↓</button> }
+    </div>
+  }
+</div>
