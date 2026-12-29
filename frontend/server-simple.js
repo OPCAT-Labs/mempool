@@ -86,6 +86,50 @@ if (PEER_ORIGIN) {
 }
 
 // ======================
+// BTC hashrate reference
+// ======================
+
+// The mining page compares the OP_CAT hashrate with Bitcoin's. Fetch that
+// reference server-side so browsers never call mempool.space directly: GET
+// only, no client headers forwarded, one shared 5-minute cache, and only the
+// field the frontend reads is returned.
+const BTC_REFERENCE_URL = process.env.BTC_REFERENCE_URL || 'https://mempool.space/api/v1/mining/pools/24h';
+const BTC_REFERENCE_TTL = 5 * 60 * 1000;
+const BTC_REFERENCE_TIMEOUT = 8000;
+let btcReference = null; // { at, body }
+let btcReferencePending = null;
+
+async function fetchBtcReference() {
+  const response = await fetch(BTC_REFERENCE_URL, {
+    headers: { accept: 'application/json' },
+    signal: AbortSignal.timeout(BTC_REFERENCE_TIMEOUT),
+  });
+  if (!response.ok) {
+    throw new Error(`upstream status ${response.status}`);
+  }
+  const { lastEstimatedHashrate } = await response.json();
+  if (typeof lastEstimatedHashrate !== 'number' || !Number.isFinite(lastEstimatedHashrate)) {
+    throw new Error('upstream lastEstimatedHashrate missing');
+  }
+  return { lastEstimatedHashrate };
+}
+
+app.get('/api/v1/btc-reference/pools/24h', async (req, res) => {
+  if (!btcReference || Date.now() - btcReference.at >= BTC_REFERENCE_TTL) {
+    try {
+      btcReferencePending = btcReferencePending || fetchBtcReference();
+      btcReference = { at: Date.now(), body: await btcReferencePending };
+    } catch (e) {
+      console.error(`[server] BTC reference failed: ${e.message}`);
+      return res.status(502).set('Cache-Control', 'no-store').json({ error: 'upstream unavailable' });
+    } finally {
+      btcReferencePending = null;
+    }
+  }
+  res.set('Cache-Control', 'public, max-age=300').json(btcReference.body);
+});
+
+// ======================
 // API Proxy Configuration
 // ======================
 

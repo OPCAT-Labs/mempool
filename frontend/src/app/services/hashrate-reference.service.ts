@@ -16,6 +16,7 @@ export class HashrateReferenceService {
 
   // Keep each pair in one refresh cycle. A slow or unavailable BTC endpoint
   // must never block the local rate or substitute the previous cycle's BTC rate.
+  // The BTC rate comes from mempool.space through server-simple.js (cached there).
   readonly day$ = visibleSnapshot(
     this.state.isBrowser,
     () => {
@@ -24,7 +25,7 @@ export class HashrateReferenceService {
         timeout(20000), retry({ count: 1, delay: 500 }), catchError(() => of(null))
       );
       const btc = this.state.isBrowser && !this.state.network
-        ? this.http.get<Pick<PoolsStats, 'lastEstimatedHashrate'>>('https://mempool.space/api/v1/mining/pools/24h').pipe(
+        ? this.http.get<Pick<PoolsStats, 'lastEstimatedHashrate'>>('/api/v1/btc-reference/pools/24h').pipe(
             timeout(8500), retry({ count: 1, delay: 500 }), catchError(() => of(null)), startWith(undefined)
           )
         : of(null);
