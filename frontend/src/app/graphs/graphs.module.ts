@@ -1,3 +1,5 @@
+import { BlockProbeComponent } from '@components/graphs/block-probe.component';
+import { MempoolDepotComponent } from '@app/dashboard/mempool-depot.component';
 import { NgModule } from '@angular/core';
 import { NgxEchartsModule } from 'ngx-echarts';
 import { GraphsRoutingModule } from '@app/graphs/graphs.routing.module';
@@ -44,6 +46,7 @@ import { UtxoGraphComponent } from '@components/utxo-graph/utxo-graph.component'
 import { ActiveAccelerationBox } from '@components/acceleration/active-acceleration-box/active-acceleration-box.component';
 import { AddressesTreemap } from '@components/addresses-treemap/addresses-treemap.component';
 import { TaprootAddressScriptsComponent } from '@components/taproot-address-scripts/taproot-address-scripts.component';
+import { MiningPeriodsComponent, MiningErrorComponent } from '@components/graphs/mining-chart';
 import { CommonModule } from '@angular/common';
 import { AsmStylerPipe } from '@app/shared/pipes/asm-styler/asm-styler.pipe';
 
@@ -63,6 +66,9 @@ import { AsmStylerPipe } from '@app/shared/pipes/asm-styler/asm-styler.pipe';
     TreasuriesComponent,
     StatisticsComponent,
     GraphsComponent,
+    MiningPeriodsComponent,
+    BlockProbeComponent,
+    MiningErrorComponent,
     AccelerationFeesGraphComponent,
     BlockFeesGraphComponent,
     BlockFeesSubsidyGraphComponent,
@@ -93,6 +99,7 @@ import { AsmStylerPipe } from '@app/shared/pipes/asm-styler/asm-styler.pipe';
     TaprootAddressScriptsComponent,
   ],
   imports: [
+    MempoolDepotComponent,
     CommonModule,
     SharedModule,
     GraphsRoutingModule,

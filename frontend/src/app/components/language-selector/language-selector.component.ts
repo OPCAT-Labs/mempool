@@ -1,7 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, Inject, OnInit } from '@angular/core';
 import { UntypedFormBuilder, UntypedFormGroup } from '@angular/forms';
-import { languages } from '@app/app.constants';
+import { opcatLanguages } from '@app/shared/opcat-locale';
 import { LanguageService } from '@app/services/language.service';
 
 @Component({
@@ -12,7 +12,7 @@ import { LanguageService } from '@app/services/language.service';
 })
 export class LanguageSelectorComponent implements OnInit {
   languageForm: UntypedFormGroup;
-  languages = languages;
+  readonly languages = opcatLanguages;
 
   constructor(
     @Inject(DOCUMENT) private document: Document,
@@ -31,6 +31,9 @@ export class LanguageSelectorComponent implements OnInit {
     const newLang = this.languageForm.get('language').value;
     this.languageService.setLanguage(newLang);
     const rawUrlPath = this.languageService.stripLanguageFromUrl(null);
-    this.document.location.href = (newLang !== 'en' ? `/${newLang}` : '') + rawUrlPath;
+    const url = new URL(this.document.location.href);
+    url.pathname = (newLang !== 'en' ? `/${newLang}` : '') + rawUrlPath;
+    url.searchParams.set('lang', newLang);
+    this.document.location.assign(url.href);
   }
 }

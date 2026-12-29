@@ -1,0 +1,99 @@
+<header class="visual-header">
+  <div role="group" class="visual-modes" aria-label="Transaction visualization mode" i18n-aria-label="@@unified.visual.mode">
+    <button type="button" class="visual-split" (click)="switchMode('split')" [attr.aria-pressed]="mode === 'split'">
+      <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 7V4M9 7V2M15 7V5"/><path d="M3 11v5M9 11v2M15 11v4"/></svg>
+      <span i18n="@@cut800.entry">Size &amp; fees</span>
+    </button>
+    <button type="button" class="visual-city" (click)="switchMode('city')" [attr.aria-pressed]="mode === 'city'">
+      <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M1 16h16M2 15V7h5M7 15V2h5v13m0-6h4v6"/></svg>
+      <span i18n="@@pulse.sky.inside">Transaction city</span>
+    </button>
+    @if (hasMap) {
+      <button type="button" class="visual-map" (click)="switchMode('map')" [attr.aria-pressed]="mode === 'map'">
+        <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 2h14v14H2zm8 0v14m0-8h6"/></svg>
+        <span i18n>Block map</span>
+      </button>
+    }
+  </div>
+  @if (mode !== 'map') {
+    <div class="cut-totals">
+      <span i18n="@@cut800.regular">All user transactions</span>
+      <b>{{rows.length | number}} TX</b>
+      <b class="size-ink">{{bytes | number}} vB</b>
+      <b class="fee-ink">{{fees | number}} sat</b>
+    </div>
+  }
+</header>
+
+@if (mode !== 'map' && rows[active]; as tx) {
+  <div class="visual-body">
+    @if (mode === 'split') {
+      <app-block-cut [rows]="rows" [active]="active" [largest]="largest" [bytes]="bytes" [fees]="fees"
+        [pinned]="pinned" [needle]="needle" (pick)="active=$event"></app-block-cut>
+    } @else {
+      <app-tx-city [rows]="rows" [active]="active" [pinned]="pinned" [needle]="needle" (pick)="active=$event"></app-tx-city>
+    }
+    <aside class="inspector">
+      <div class="lot-query">
+        <input class="lot-filter" type="search" [value]="needle" maxlength="64" autocomplete="off" spellcheck="false"
+          (input)="find($any($event.target).value)" (keydown.enter)="cycle(1);$event.preventDefault()"
+          (keydown.shift.enter)="cycle(-1);$event.preventDefault()"
+          placeholder="Find a transaction ID" aria-label="Find a transaction ID" i18n-placeholder="@@pulse.sky.find" i18n-aria-label="@@pulse.sky.find">
+        @if (needle) { <span aria-live="polite">{{matches.length}} / {{rows.length}}</span> }
+        @if (matches.length > 1) {
+          <button type="button" class="lot-next" (click)="cycle(1)" aria-label="Next match" i18n-aria-label="@@pulse.sky.next">→</button>
+        }
+      </div>
+      <div class="cut-focus" aria-live="polite">
+        <div class="position">
+          <b class="cut-active" dir="ltr">#{{active + 1}} / {{rows.length | number}}</b>
+          <a class="cut-detail" [routerLink]="['/tx' | relativeUrl, tx.txid]" dir="ltr" [title]="tx.txid">{{tx.txid.slice(0,9)}}…{{tx.txid.slice(-6)}} ↗</a>
+        </div>
+        @if (rows.length > 1) {
+          <input type="range" class="lot-range" min="1" [max]="rows.length" [value]="active + 1"
+            (input)="active=$any($event.target).valueAsNumber - 1" aria-label="Transaction position" i18n-aria-label="@@pulse.sky.position">
+        }
+        <dl>
+          <div class="size-ink"><dt i18n>Size</dt><dd>{{tx.vsize | number}} vB <small>{{share(tx.vsize, bytes)}}</small></dd></div>
+          <div class="fee-ink"><dt i18n>Fee</dt><dd>{{tx.fee | number}} sat <small>{{share(tx.fee, fees)}}</small></dd></div>
+          <div><dt i18n>Fee rate</dt><dd>{{tx.fee / tx.vsize | number:'1.0-8'}} sat/vB</dd></div>
+          <div><dt i18n>Output</dt><dd>{{(tx.value | number) ?? '—'}} sat</dd></div>
+        </dl>
+      </div>
+      <div class="actions">
+        @if (rows.length > 1) {
+          <button class="lot-pin" type="button" [attr.aria-pressed]="pinned !== null" (click)="pinned = pinned === null ? active : null">
+            @if (pinned !== null) { <span i18n="@@pulse.sky.release">Unpin</span> #{{pinned + 1}} }
+            @else { <span i18n="@@pulse.sky.pin">Pin to compare</span> }
+          </button>
+        }
+        <button type="button" class="cut-locate" (click)="locate.emit(tx.txid)" i18n="@@pulse.sky.locate">Find in table ↓</button>
+      </div>
+      @if (pinned !== null) {
+        <div class="lot-delta">
+          @for (key of keys; track key) {
+            <span>
+              @switch (key) {
+                @case ('vsize') { <small i18n>Size</small> }
+                @case ('fee') { <small i18n>Fee</small> }
+                @case ('value') { <small i18n>Output</small> }
+              }
+              <b>{{delta(key) > 0 ? '+' : ''}}{{(delta(key) | number) ?? '—'}} {{key === 'vsize' ? 'vB' : 'sat'}}</b>
+            </span>
+          }
+        </div>
+      }
+    </aside>
+  </div>
+  <div class="cut-tools">
+    <a class="cut-bytes" [routerLink]="['/tx' | relativeUrl,tx.txid]" [queryParams]="{byte:0}" fragment="bytes" i18n="@@cut800.bytes">Raw bytes →</a>
+    <a class="cut-spend" [routerLink]="['/block' | relativeUrl,block.id]" [queryParams]="{spend:active+1}" i18n="@@cut800.spend">Same-block spends →</a>
+    <div class="position-link">
+      <a #link class="cut-pin" target="_blank" rel="noopener" [routerLink]="['/block' | relativeUrl, block.id]"
+        [queryParams]="{view:'split',slot:active+1}" i18n="@@cut800.pin">Position link ↗</a>
+      <app-clipboard [text]="link.href"></app-clipboard>
+    </div>
+  </div>
+}
+<!-- The parent creates the map on demand. Keep its projection point mounted so its canvas can measure itself. -->
+<ng-content></ng-content>

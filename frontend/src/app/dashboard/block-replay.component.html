@@ -1,0 +1,110 @@
+@if (rows[index]; as item) {
+ <article class="sky-film" dir="ltr">
+   <div class="modes">
+     @if (feesAvailable) {
+       <button type="button" class="by-fee" [attr.aria-pressed]="!intervals" (click)="setMetric(false)" i18n="@@polish37.replay.fees">Block fees</button>
+       <button type="button" class="by-time" [attr.aria-pressed]="intervals" (click)="setMetric(true)" i18n="@@polish37.replay.seconds">Block interval</button>
+     } @else {
+       <b i18n="@@polish37.replay.seconds">Block interval</b>
+       <span i18n="@@polish37.replay.noFees">No per-block fee data</span>
+     }
+   </div>
+   <div class="film-head">
+     <strong class="film-height">#{{item.avgHeight}}</strong>
+     <b class="current-fee">{{value(item)!==null ? (value(item)|number)+' '+unit : absent}}</b>
+     <time>{{item.timestamp*1000 | date:'MM-dd HH:mm:ss':zone}} {{local ? (item.timestamp*1000|date:'ZZZZZ') : 'UTC'}}</time>
+     @if (rows[index-1]; as prev) {
+       @if (item.avgHeight===prev.avgHeight+1) {
+         <span class="film-interval" [class.warning]="item.timestamp<prev.timestamp">
+           @if (item.timestamp<prev.timestamp) {<span i18n="@@polish37.replay.earlier">Earlier timestamp</span>}
+           @if (!intervals || item.timestamp<prev.timestamp) { {{item.timestamp-prev.timestamp}} s }
+           @else if (known(item)) { {{item.avgFees|number}} sat }
+         </span>
+       } @else {<span class="warning" i18n="@@pulse.sky.gap">Gap in block heights</span>}
+     }
+   </div>
+   <div class="scale">
+     <button type="button" class="lock-scale" [attr.aria-pressed]="locked" (click)="scale()">
+       @if(locked){<span i18n="@@polish37.replay.full">24h scale</span>}
+       @else{<span i18n="@@polish37.replay.auto">Auto scale</span>}
+       <span class="scale-value" [attr.data-peak]="peak"> · {{peak|number}} {{unit}}</span> ⇄
+     </button>
+     @if(!intervals && delta!==null) {
+       <span class="trend" [class.rise]="delta>0" [class.fall]="delta<0"><span i18n="@@polish37.replay.change">vs previous</span> {{delta>0?'+':''}}{{delta|number}} sat</span>
+     }
+   </div>
+   <div class="track" #area role="group" aria-label="Select a block" i18n-aria-label="@@polish37.replay.group" (keydown)="walk($event,area)">
+     @for (row of window; track row.avgHeight; let i=$index) {
+       <button type="button" class="reel-block" [class.unknown]="value(row)===null" [class.zero]="value(row)===0"
+         [attr.aria-label]="'#'+row.avgHeight+' · '+(value(row)!==null ? value(row)+' '+unit : absent)"
+         [attr.title]="'#'+row.avgHeight+' · '+(value(row)!==null ? (value(row)|number)+' '+unit : absent)"
+         [class.anchor]="mark===start+i" [class.inside]="span && row.avgHeight>=span.start && row.avgHeight<=span.end"
+         [attr.aria-pressed]="start+i===index" [attr.data-height]="row.avgHeight" [attr.tabindex]="start+i===index ? 0 : -1"
+         (click)="select(start+i)">
+         <svg viewBox="0 0 40 130" aria-hidden="true" preserveAspectRatio="none">
+           <g transform="translate(20 120)">
+             @if(value(row)!==null) {
+               <path [attr.d]="'M-14 0v-'+size(row)+'l8-5h20v'+size(row)+'l-8 5Z'" fill="#102753" stroke="currentColor"/>
+               <path [attr.d]="'M6 0v-'+size(row)+'l8-5v'+size(row)+'Z'" opacity=".42" fill="currentColor"/>
+               <path [attr.d]="'M-14 0l8-5h20L6 0Z'" [attr.transform]="'translate(0,'+(-size(row))+')'" fill="currentColor"/>
+               @if(value(row)>0){
+                 <path [attr.d]="'M-10 -3v-'+(size(row)-5)+' M-4 -3v-'+(size(row)-5)+' M2 -3v-'+(size(row)-5)" stroke-dasharray="3 4" stroke-width="3" opacity=".72" stroke="currentColor"/>
+               }
+             } @else {
+               <rect x="-13" y="-28" width="26" height="28" stroke-dasharray="3 3" stroke="currentColor" fill="none"/>
+             }
+           </g>
+         </svg>
+         @if (value(row)===null || value(row)===0) { <span class="glyph">{{value(row)!==null?'0':'?'}}</span> }
+         <span class="suffix">{{row.avgHeight.toString().slice(-3)}}</span>
+       </button>
+     }
+   </div>
+   <input class="film-scrub" type="range" min="0" [max]="rows.length-1" [value]="index" [disabled]="rows.length===1"
+     (input)="select($any($event.target).valueAsNumber)" aria-label="Browse sampled blocks" i18n-aria-label="@@pulse.sky.scrub"
+     [attr.aria-valuetext]="'#'+item.avgHeight+' · '+(value(item)!==null?value(item)+' '+unit:absent)">
+   <div class="ends"><span>#{{rows[0].avgHeight}}</span><span>{{index+1}} / {{rows.length}}</span><span>#{{rows[rows.length-1].avgHeight}}</span></div>
+   <div class="controls">
+     <div class="transport">
+       <button class="prev-frame" type="button" [disabled]="index===0" (click)="select(index-1)" aria-label="Previous sample" i18n-aria-label="@@pulse.sky.prevFrame">‹</button>
+       <button type="button" class="play-film" [disabled]="rows.length<2" [attr.aria-pressed]="playing" (click)="toggle()">
+         @if(playing) {<span i18n="@@pulse.sky.pause">Ⅱ Pause</span>}
+         @else {<span i18n="@@pulse.sky.play">▶ Play</span>}
+       </button>
+       <button class="next-frame" type="button" [disabled]="index===rows.length-1" (click)="select(index+1)" aria-label="Next sample" i18n-aria-label="@@pulse.sky.nextFrame">›</button>
+       <button type="button" class="reverse" [attr.aria-pressed]="reverse" [disabled]="rows.length<2" (click)="reverse=!reverse" i18n="@@polish37.replay.reverse">Reverse</button>
+     </div>
+     <div class="film-speed" role="group" aria-label="Playback speed" i18n-aria-label="@@pulse.sky.speed">
+       @for(rate of rates;track rate){<button type="button" [attr.aria-pressed]="speed===rate" (click)="retime(rate)">{{rate}}×</button>}
+     </div>
+     <div class="tools">
+       <button type="button" class="film-low" [disabled]="lowIndex<0" (click)="select(lowIndex)">@if(intervals){<span i18n="@@polish37.replay.short">Shortest</span>}@else{<span i18n="@@polish37.replay.low">Lowest fee</span>}</button>
+       <button type="button" class="film-peak" [disabled]="peakIndex<0" (click)="select(peakIndex)">@if(intervals){<span i18n="@@polish37.replay.long">Longest</span>}@else{<span i18n="@@polish37.replay.high">Highest fee</span>}</button>
+       <button type="button" class="film-pin" [attr.aria-pressed]="mark!==null" (click)="pin()">
+         @if(mark===null){<span i18n="@@polish37.replay.pin">Set start</span>} @else {<span i18n="@@pulse.sky.unmark">Clear range</span>}
+       </button>
+       <button type="button" class="film-open" (click)="stop();visit.emit(item.avgHeight)" i18n="@@polish37.replay.open">Open block</button>
+     </div>
+   </div>
+   @if(span;as s){
+    <div class="film-span" [attr.data-count]="s.count" [attr.data-fees]="s.fees" [attr.data-time]="s.seconds">
+      <div><b>#{{s.start}} – #{{s.end}}</b><span>{{s.count}} <span i18n="@@pulse.sky.samples">samples</span></span></div>
+      <div><span>Δ {{s.seconds|number}} s</span>@if(feesAvailable){<b>Σ {{(s.fees|number)??'—'}} sat</b>}</div>
+      @if(feesAvailable && coverage<s.count) {
+        <p class="warning"><span i18n="@@polish37.replay.partial">Fees available</span> {{coverage}} / {{s.count}}</p>
+      }
+      @if(s.count===1){<p i18n="@@polish37.replay.hint">Select another building to finish the range.</p>}
+      <div class="range-actions">
+       <button type="button" class="to-anchor" (click)="select(mark)" i18n="@@polish37.replay.return">Go to start</button>
+       <button type="button" class="loop" [disabled]="s.count<2" [attr.aria-pressed]="!!loop" (click)="toggleLoop()" i18n="@@polish37.replay.loop">Loop</button>
+       <button type="button" class="export" (click)="exportSpan()">CSV ↓</button>
+      </div>
+    </div>
+   }
+   @if (intervals) {
+    <small i18n="@@polish37.replay.timeLegend">Taller buildings mean longer intervals. Labels show the last three height digits. A question mark means no valid interval.</small>
+   } @else {
+   <small i18n="@@polish37.replay.legend">Height shows the fee. Labels show the last three digits of each block height. One block per step.</small>
+   }
+ </article>
+}

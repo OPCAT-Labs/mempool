@@ -1,0 +1,215 @@
+@if (view$ | async; as v) {
+  @if (v.rows; as txs) {
+    @if (txs[index]; as current) {
+      <div class="deep" (keydown)="clearFilter($event,txs,findTx)">
+        <section class="ledger">
+          <header>
+            <div class="summary">
+              <a class="hub" [routerLink]="['/block' | relativeUrl, v.b.id]">#{{ v.b.height }}</a>
+              <span>{{ txs.length | number }} <span i18n="@@orbit.sky.ordinary">user txs</span></span>
+            </div>
+            <input class="in-block" type="search" #findTx dir="ltr" (keydown)="filterKey($event,txs)" [value]="query" (input)="filter(txs,findTx.value)"
+              placeholder="TXID, #1 or fee&gt;=2" i18n-placeholder="@@tx500.hint" spellcheck="false" autocomplete="off"
+              aria-label="TXID, #1 or fee&gt;=2" i18n-aria-label="@@tx500.hint">
+            @if(query.trim()) {
+              <div class="match-state" role="status">
+                <span i18n="@@tx500.matches">Matches</span>
+                <b>{{order.length|number}} / {{txs.length|number}}</b>
+                @if(order.length && subtotal!==null) {
+                  <span i18n="@@tx500.subtotal">Fees</span>
+                  <b>{{subtotal|number}} sat</b>
+                }
+              </div>
+            } @else {
+            <div class="leaders">
+              <span i18n="@@section.tx.peak">Jump to peak</span>
+              <button type="button" [attr.aria-pressed]="leader==='fee'" (click)="find('fee')" i18n>Fee</button>
+              <button type="button" [attr.aria-pressed]="leader==='vsize'" (click)="find('vsize')" i18n="@@section.tx.size">Size</button>
+              <button type="button" [attr.aria-pressed]="leader==='value'" (click)="find('value')" i18n="@@section.tx.output">Output</button>
+            </div>
+            }
+          </header>
+          <div class="scroller" [style.--ordinal]="txs.length.toString().length + 'ch'" dir="ltr" #scroller>
+            <div class="columns">
+              <button class="sort chain-order" type="button" (click)="resetOrder()" [disabled]="!sorted"
+                title="Restore block order" i18n-title="@@tx500.restore"
+                aria-label="Restore block order" i18n-aria-label="@@tx500.restore"><span>#</span><span>TXID</span></button>
+              @for (key of metrics;track key) {
+                <button type="button" class="sort sort-{{key}}" [class.current]="leader===key"
+                  [attr.aria-label]="sortLabel+' '+labels[key]+(sorted===key ? ', '+(descending?high:low) : '')"
+                  [attr.aria-pressed]="sorted===key" (click)="sort(txs,key)">
+                  <i aria-hidden="true">{{sorted===key?(descending?'↓':'↑'):'↕'}}</i>
+                  @if(key==='vsize'){<span i18n="@@section.tx.size">Size</span>} @else {<span>{{labels[key]}}</span>}
+                  <small>{{key==='vsize'?'vB':'sat'}}</small>
+                </button>
+              }
+            </div>
+            @if(!order.length) {
+              <div class="no-records" role="status">
+                <span i18n="@@tx500.no">No matching transactions in this block</span>
+                <samp dir="ltr">#1,#2 · fee&gt;1 · vsize&gt;=500 · value=100</samp>
+              </div>
+            }
+            @for (i of order.slice(offset,offset+limit); track i) {
+              @if (txs[i]; as tx) {
+              <button type="button" class="satellite"
+                [attr.aria-label]="'#'+(i+1)+', '+tx.txid+', '+labels.fee+' '+tx.fee+' sat, '+labels.vsize+' '+tx.vsize+' vB, '+labels.value+' '+tx.value+' sat'"
+                (keydown)="navigate($event,txs)" aria-keyshortcuts="Space"
+                [attr.tabindex]="index===i ? 0 : -1" [attr.aria-pressed]="index===i"
+                [class.chosen]="index===i" [class.pinned]="anchor===i"
+                [class.pole]="tx[leader]===stats[leader].peak" [attr.data-tx]="tx.txid"
+                (click)="select(i)">
+                <span class="serial">{{ i+1 }}</span>
+                <span class="hash" [title]="tx.txid">{{tx.txid.slice(0,4)}}<span>{{tx.txid.slice(4,8)}}</span>…{{tx.txid.slice(-4)}}</span>
+                @for (key of metrics; track key) {
+                  <span class="metric" [class.current]="leader===key">
+                    <span class="track"><i class="bar" [style.width.%]="width(tx[key],stats[key].peak)"></i></span>
+                    <span class="amount" [title]="(tx[key] | number) + (key==='vsize' ? ' vB' : ' sat')">
+                      @switch (key) {
+                        @case ('fee') { <span class="metric-label" i18n>Fee</span> }
+                        @case ('vsize') { <span class="metric-label" i18n="@@orbit.sky.vsize">Virtual size</span> }
+                        @case ('value') { <span class="metric-label" i18n="@@orbit.sky.outputs">Total output</span> }
+                      }
+                      {{ tx[key] | number }}
+                    </span>
+                  </span>
+                }
+              </button>
+              }
+            }
+          </div>
+          <footer>
+            @if (feeState==='ok') {
+              <div class="reconcile" [attr.data-state]="feeState">
+                <span i18n="@@tx500.matched">Block fees match</span>
+                <b>{{stats.fee.total|number}} sat</b>
+                <span aria-hidden="true">✓</span>
+              </div>
+            } @else if (feeState==='mismatch') {
+              <div class="reconcile" [attr.data-state]="feeState" role="alert">
+                <span i18n="@@tx500.mismatch">Fee mismatch</span>
+                <b>{{stats.fee.total|number}} sat</b>
+                <span i18n="@@tx500.reported">Block reports</span>
+                <b>{{v.b.extras.totalFees|number}} sat</b>
+              </div>
+            } @else {
+              <div class="reconcile" [attr.data-state]="feeState" i18n="@@tx500.unknown">Block fees unverified</div>
+            }
+            <span i18n="@@section.tx.peakScale">Bars show each value relative to the column maximum.</span>
+            @if (order.length>limit) {
+              <div class="pager" dir="ltr">
+                <button class="prev-orbit" type="button" [disabled]="!offset" (click)="select(order[offset-limit])"
+                  aria-label="Previous page" i18n-aria-label="@@section.tx.prevPage">←</button>
+                {{offset+1}}–{{offset+limit>order.length ? order.length : offset+limit}}
+                <button class="next-orbit" type="button" [disabled]="offset+limit>=order.length" (click)="select(order[offset+limit])"
+                  aria-label="Next page" i18n-aria-label="@@section.tx.nextPage">→</button>
+              </div>
+            }
+          </footer>
+        </section>
+        @if (order.length) {
+        <aside class="reading">
+          <div class="tx-step" dir="ltr">
+            <h3>TX {{index+1}}
+              @if(sorted || query.trim()) {
+                <small class="rank"><span i18n="@@tx500.position">Row</span> {{position+1}} / {{order.length}}</small>
+              } @else {<small>/ {{txs.length}}</small>}
+            </h3>
+            <button type="button" class="tx-prev" (click)="select(order[position-1])" [disabled]="!position"
+              aria-label="Previous transaction" i18n-aria-label="@@orbit.sky.prev">←</button>
+            <button type="button" class="tx-next" (click)="select(order[position+1])" [disabled]="position>=order.length-1"
+              aria-label="Next transaction" i18n-aria-label="@@orbit.sky.next">→</button>
+          </div>
+          <div class="identity">
+            <span i18n="@@section.tx.id">Transaction ID</span>
+            <app-clipboard [text]="current.txid"/>
+          </div>
+          <a class="tx-link" dir="ltr" [routerLink]="['/tx' | relativeUrl,current.txid]">@for (at of chunks;track at) {<span>{{current.txid.slice(at,at+8)}}</span>}</a>
+          <dl class="tx-metrics">
+            @for(key of metrics;track key) {
+              <div>
+                <dt>{{labels[key]}}
+                  <button class="same same-{{key}}" type="button" [attr.aria-pressed]="query===key+'='+current[key]"
+                    [attr.aria-label]="sameLabel+' · '+labels[key]" [title]="sameLabel" (click)="same(txs,key)">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4h16l-6.5 7v4L8.5 17v-6z"/></svg>
+                  </button>
+                </dt>
+                <dd>{{current[key]|number}} {{key==='vsize'?'vB':'sat'}}</dd>
+              </div>
+            }
+            <div><dt i18n>Fee rate</dt><dd>{{current.fee/current.vsize|number:'1.2-6'}} sat/vB</dd></div>
+          </dl>
+          @if (share(current[leader], stats[leader].total)!==null) {
+            <div class="part">
+              @switch (leader) {
+                @case ('fee') { <span i18n="@@section.tx.feeShare">Share of fees</span> }
+                @case ('vsize') { <span i18n="@@section.tx.sizeShare">Share of virtual size</span> }
+                @case ('value') { <span i18n="@@section.tx.outputShare">Share of output</span> }
+              }
+              <small class="basis">
+                <span i18n="@@tx500.total">Block total</span> {{stats[leader].total|number}} {{leader==='vsize'?'vB':'sat'}}
+              </small>
+              <b>{{shareLabel(current[leader], stats[leader].total)}}</b>
+              <div class="part-meter" role="meter" aria-valuemin="0" aria-valuemax="100"
+                [attr.aria-valuenow]="current[leader] / stats[leader].total * 100"
+                aria-label="Block share" i18n-aria-label="@@orbit.sky.share">
+                <i [style.width.%]="share(current[leader], stats[leader].total)"></i>
+              </div>
+            </div>
+          }
+          <div class="compare">
+            @if (anchor!==null) {
+              <span i18n="@@tx500.vs">vs.</span>
+              <button type="button" class="jump-tx" (click)="jump(txs)">TX {{anchor+1}}</button>
+              @if(anchor!==index) {
+                <button type="button" class="pair-only" [attr.aria-pressed]="isolated" (click)="filter(txs,isolated?'':pair,!isolated)">
+                  @if(isolated){<span i18n="@@tx500.all">Show all</span>}
+                  @else{<span i18n="@@tx500.pair">Isolate pair</span>}
+                </button>
+                <button type="button" class="swap-pair" (click)="swap(txs)"
+                  title="Swap transactions" i18n-title="@@tx500.swap"
+                  aria-label="Swap transactions" i18n-aria-label="@@tx500.swap">⇄</button>
+              }
+            }
+            <button class="anchor-tx" type="button"
+              title="Press Space on a row to toggle the baseline" i18n-title="@@tx500.space" [attr.aria-pressed]="anchor!==null" (click)="togglePin(txs)">
+              @if (anchor!==null) {<span i18n="@@orbit.sky.clear">Clear baseline</span>}
+              @else {<span i18n="@@orbit.sky.pin">Pin for comparison</span>}
+            </button>
+          </div>
+          @if(anchor===index) {
+            <p class="pick-other" role="status" i18n="@@tx500.other">Select another transaction to compare.</p>
+          } @else if (anchor!==null) {
+            <div class="tx-diff" dir="ltr">
+              <div><span i18n>Fee</span><b>{{change(current.fee,txs[anchor].fee)}} sat</b></div>
+              <div><span i18n="@@section.tx.size">Size</span><b>{{change(current.vsize,txs[anchor].vsize)}} vB</b></div>
+              <div><span i18n>Fee rate</span><b class="rate-change">{{rateChange(current,txs[anchor])}} sat/vB</b></div>
+              <div><span i18n="@@section.tx.output">Output</span><b>{{change(current.value,txs[anchor].value)}} sat</b></div>
+            </div>
+          }
+        </aside>
+        }
+      </div>
+    } @else {
+      <section class="only-coinbase">
+        <a class="hub" [routerLink]="['/block' | relativeUrl,v.b.id]">#{{v.b.height}}</a>
+        <h3 i18n="@@opcat.emptyBlock">No user transactions</h3>
+        <span i18n="@@orbit.sky.solo">This block contains only system record #0.</span>
+      </section>
+    }
+  } @else {
+    <div class="status" role="alert">
+      <span i18n="@@orbit.sky.incomplete">Transaction summary unavailable</span>
+      @if(v.received!==null && v.received!==v.b.tx_count) {
+        <div class="issue"><span i18n="@@tx500.received">Records received / expected, including #0</span>
+          <b>{{v.received}} / {{v.b.tx_count}}</b>
+        </div>
+      } @else if (v.defect) {
+        <div class="issue"><span i18n="@@tx500.bad">Invalid record</span> <b>{{v.defect}}</b></div>
+      }
+      <button type="button" class="retry-ring" (click)="retry(v.b)"><span i18n="@@orbit.sky.retry">Retry</span> #{{v.b.height}}</button>
+    </div>
+  }
+} @else {
+  <div class="status" role="status" i18n>Loading...</div>
+}

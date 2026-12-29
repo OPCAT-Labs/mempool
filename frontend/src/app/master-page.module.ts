@@ -5,6 +5,8 @@ import {
   RouterModule,
   ActivatedRouteSnapshot,
   RouterStateSnapshot,
+  UrlTree,
+  createUrlTreeFromSnapshot,
 } from '@angular/router';
 import { MasterPageComponent } from '@components/master-page/master-page.component';
 import { SharedModule } from '@app/shared/shared.module';
@@ -29,6 +31,12 @@ const routes: Routes = [
     path: '',
     component: MasterPageComponent,
     children: [
+      // The explorer has no chart dependencies. Leave custom builds on their own dashboard.
+      ...(!browserWindowEnv?.customize ? [{
+        path: '',
+        pathMatch: 'full' as const,
+        loadComponent: () => import('@app/dashboard/explorer.component').then(m => m.ExplorerComponent),
+      }] : []),
       {
         path: 'mining/blocks',
         redirectTo: 'blocks',
@@ -100,8 +108,7 @@ const routes: Routes = [
       },
       {
         path: 'tx',
-        component: StartComponent,
-        data: { preload: true, networkSpecific: true },
+        data: { networkSpecific: true },
         loadChildren: () =>
           import('@components/transaction/transaction.module').then(
             (m) => m.TransactionModule
@@ -109,14 +116,27 @@ const routes: Routes = [
       },
       {
         path: 'block',
-        component: StartComponent,
-        data: { preload: true, networkSpecific: true },
+        data: { networkSpecific: true },
         loadChildren: () =>
           import('@components/block/block.module').then((m) => m.BlockModule),
       },
       {
+        // Keep shared collection paths on this network and retain any NFT selection.
+        path: 'collections/:id',
+        pathMatch: 'full',
+        children: [],
+        canActivate: [(route: ActivatedRouteSnapshot): UrlTree => createUrlTreeFromSnapshot(
+          route, ['..'], { ...route.queryParams, id: route.url[1].path }, route.fragment
+        )],
+      },
+      ...['tokens', 'collections'].map(path => ({
+        path,
+        loadComponent: () =>
+          import('@components/native-assets/native-assets.component').then(m => m.NativeAssetsComponent),
+      })),
+      {
         path: 'cat20',
-        data: { preload: true, networkSpecific: true },
+        data: { networkSpecific: true },
         loadChildren: () =>
           import('@components/cat20-token/cat20-token.module').then(
             (m) => m.Cat20TokenModule
@@ -126,7 +146,6 @@ const routes: Routes = [
         path: 'docs',
         loadChildren: () =>
           import('@app/docs/docs.module').then((m) => m.DocsModule),
-        data: { preload: true },
       },
       {
         path: 'api',
@@ -172,7 +191,7 @@ if (window['__env']?.OFFICIAL_MEMPOOL_SPACE) {
         },
       ],
       component: StartComponent,
-      data: { preload: true, networkSpecific: true },
+      data: { networkSpecific: true },
       children: [
         {
           path: '',

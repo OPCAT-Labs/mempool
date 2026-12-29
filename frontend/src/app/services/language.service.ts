@@ -19,13 +19,12 @@ export class LanguageService {
     return this.language;
   }
 
-  stripLanguageFromUrl(urlPath: string) {
-    let rawUrlPath = urlPath ? urlPath : document.location.pathname;
-    const urlLanguage = this.document.location.pathname.split('/')[1];
-    if (this.languages.map((lang) => lang.code).indexOf(urlLanguage) != -1) {
-      rawUrlPath = rawUrlPath.substring(3);
-    }
-    return rawUrlPath;
+  stripLanguageFromUrl(urlPath: string): string {
+    const path = urlPath || this.document.location.pathname;
+    const prefix = path.split('/')[1];
+    const tail = this.languages.some(lang => lang.code === prefix) ? path.slice(prefix.length + 1) : path;
+    // Keep language changes on this origin, including slashless bookmarks.
+    return '/' + tail.replace(/^\/+/, '');
   }
 
   getLanguageForUrl(): string {
@@ -34,7 +33,10 @@ export class LanguageService {
 
   setLanguage(language: string): void {
     try {
+      window.OpCatLanguage?.save(language);
       document.cookie = `lang=${language}; expires=Thu, 18 Dec 2050 12:00:00 UTC; path=/`;
-    } catch (e) { }
+    } catch (e) {
+      // The locale in the URL still works when cookies are disabled.
+    }
   }
 }

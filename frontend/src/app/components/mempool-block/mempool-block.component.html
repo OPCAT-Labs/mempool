@@ -1,51 +1,431 @@
-<div class="container-xl" *ngIf="mempoolBlock$ | async as mempoolBlock">
-
-  <div class="title-block">
-    <h1>{{ ordinal$ | async }}</h1>
-    <button [routerLink]="['/' | relativeUrl]" class="btn btn-sm float-right">&#10005;</button>
-  </div>
-
-  <div class="clearfix"></div>
-
-  <div class="box">
-    <div class="row">
-      <div class="col-md">
-        <table class="table table-borderless table-striped">
-          <tbody>
-            <tr>
-              <td i18n="mempool-block.median-fee">Median fee</td>
-              <td>~<app-fee-rate [fee]="mempoolBlock.medianFee" rounding="1.0-0"></app-fee-rate> <span class="fiat"><app-fiat [value]="mempoolBlock.medianFee * 140" digitsInfo="1.2-2" i18n-ngbTooltip="Transaction fee tooltip" ngbTooltip="Based on an average transaction of 140 bytes" placement="bottom"></app-fiat></span></td>
-            </tr>
-            <tr>
-              <td i18n="block.total-fees|Total fees in a block">Total fees</td>
-              <td><app-amount [satoshis]="mempoolBlock.totalFees" [digitsInfo]="'1.2-2'" [noFiat]="true"></app-amount> <span class="fiat"><app-fiat [value]="mempoolBlock.totalFees" digitsInfo="1.0-0"></app-fiat></span></td>
-            </tr>
-            <tr>
-              <td i18n="mempool-block.transactions">Transactions</td>
-              <td>{{ mempoolBlock.nTx }}</td>
-            </tr>
-            <tr>
-              <td i18n="mempool-block.size">Size</td>
-              <td>
-                <div class="progress">
-                  <div class="progress-bar progress-mempool {{ (network$ | async) }}" role="progressbar" [ngStyle]="{'width': (mempoolBlock.blockVSize / stateService.blockVSize) * 100 + '%' }"></div>
-                  <div class="progress-text" [innerHTML]="mempoolBlock.blockSize | bytes: 2"></div>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <app-fee-distribution-graph *ngIf="webGlEnabled" [transactions]="mempoolBlockTransactions$ | async" [feeRange]="mempoolBlock.isStack ? mempoolBlock.feeRange : []" [vsize]="mempoolBlock.blockVSize" ></app-fee-distribution-graph>
-      </div>
-      <div class="col-md chart-container">
-        <div class="block-with-filters" *ngIf="webGlEnabled">
-          <app-mempool-block-overview [index]="mempoolBlockIndex" (txPreviewEvent)="setTxPreview($event)" [showFilters]="true"></app-mempool-block-overview>
-        </div>
-        <app-fee-distribution-graph *ngIf="!webGlEnabled" [transactions]="mempoolBlockTransactions$ | async" [feeRange]="mempoolBlock.isStack ? mempoolBlock.feeRange : []" [vsize]="mempoolBlock.blockVSize" ></app-fee-distribution-graph>
-      </div>
+<div class="container">
+  @if (mempoolBlock$ | async; as block) {
+  <div class="heading">
+    <div class="pool-heading">
+      <app-mempool-depot [online]="(stateService.connectionState$ | async) === 2" [count]="block.nTx" [bytes]="block.blockVSize" [intake]="intake$ | async"></app-mempool-depot>
+      <h1 i18n>Mempool</h1>
     </div>
+    <a [routerLink]="['/graphs/mempool' | relativeUrl]" i18n>Activity charts →</a>
   </div>
+  <p i18n>Pending transactions for the projected block. Contents can change until a miner confirms the block.</p>
+  <div class="pages" *ngIf="(stateService.mempoolBlocks$ | async) as pages">
+    @if (pages.length > 1) {
+      @for (item of pages; track $index) {
+        <a class="btn btn-outline-info" [class.active]="$index === mempoolBlockIndex" [attr.aria-current]="$index === mempoolBlockIndex ? 'page' : null" [routerLink]="['/mempool-block' | relativeUrl, $index]">#{{ $index + 1 }}</a>
+      }
+    }
+  </div>
+  <div class="summary box">
+    <div><span i18n>Pending txs</span><strong>{{block.nTx | number}}</strong></div>
+    <div><span i18n>Size</span><strong>{{block.blockSize | number}} B</strong></div>
+    <div><span i18n>Total fees</span><strong>{{block.totalFees | number}} sat</strong></div>
+    <div><span i18n>Median fee rate</span><strong>{{block.nTx && validMedian(block.medianFee) ? (block.medianFee | number:'1.3-8') + ' sat/B' : '—'}}</strong></div>
+  </div>
+  <div class="box details" *ngIf="feed$ | async as feed">
+    @if ((stateService.connectionState$ | async) !== 2) {
+      <p class="empty" role="status" i18n>Reconnecting to the live feed…</p>
+    } @else if (!block.nTx && !list.baselineAt) {
+      <p class="empty" role="status" i18n>No transactions are waiting in this block. New arrivals will appear here automatically.</p>
+    } @else if (feed.txs) {
+      <div class="panes" [class.with-map]="webGlEnabled">
+        <div class="txs" #panel>
+          <div class="ledger-title">
+            <h2 id="pending-list" i18n>Pending transactions</h2>
+            <button class="hold-set" type="button" (click)="compare(!list.baselineAt)" [attr.aria-pressed]="!!list.baselineAt">
+              @if (list.baselineAt) { <span i18n="@@polish17.pending.stop">End comparison</span> }
+              @else { <span i18n="@@polish17.pending.start">Compare changes</span> }
+            </button>
+            <button type="button" class="export-matches" [disabled]="!list.total" (click)="downloadMatches()"
+              aria-label="Export all matches as CSV" i18n-aria-label="@@polish14.pending.export">CSV ↓</button>
+          </div>
+          @if (list.baselineAt; as at) {
+            <section class="changes">
+              <div class="stamp">
+                <span><span i18n="@@polish17.pending.since">Baseline</span> · {{at | date:'MM-dd HH:mm:ss':'UTC'}} UTC · {{list.original.count | number}} <span i18n="@@polish17.pending.unit">txs</span></span>
+                <button type="button" class="replace-set" (click)="compare(true)" i18n="@@polish17.pending.replace">Use current list</button>
+              </div>
+              <div class="shift">
+                <span i18n="@@polish17.pending.net">Net change</span>
+                <b>{{list.current.count > list.original.count ? '+' : ''}}{{list.current.count - list.original.count | number}} <span i18n="@@polish17.pending.unit">txs</span></b>
+                <span>{{list.current.bytes > list.original.bytes ? '+' : ''}}{{list.current.bytes - list.original.bytes | number}} B</span>
+                <span>{{list.current.fees > list.original.fees ? '+' : ''}}{{list.current.fees - list.original.fees | number}} sat</span>
+              </div>
+              <div class="scopes" role="group" aria-label="Compare projected transactions" i18n-aria-label="@@polish17.pending.scope">
+                @for (view of views; track view.key) {
+                  <button type="button" [class]="view.key" (click)="list.show(view.key); scrollList()" [attr.aria-pressed]="list.scope === view.key">
+                    <span>{{view.text}}</span>
+                    <b>{{list.groups[view.key].length | number}}</b>
+                  </button>
+                }
+              </div>
+              <div class="change-note" i18n="@@polish17.pending.caution">Leaving this projection does not prove confirmation. Comparison lasts until you leave this page.</div>
+            </section>
+          }
+          <div class="find-pending">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.6" fill="none">
+              <circle cx="8" cy="8" r="5.75"/><path d="m12 12 6 6"/>
+            </svg>
+            <input #term type="text" [value]="list.query" autocomplete="off" spellcheck="false" autocapitalize="off"
+              aria-label="Filter by transaction ID" i18n-aria-label="@@polish14.pending.find"
+              placeholder="Filter by transaction ID" i18n-placeholder="@@polish14.pending.find"
+              [attr.aria-invalid]="list.invalid" aria-controls="pending-rows" aria-describedby="pending-result"
+              (input)="filterBy(term.value)" (keydown)="openMatch($event, panel)"
+              (keydown.escape)="term.value && $event.stopPropagation(); filterBy('')">
+            @if (list.query) {
+              <button type="button" class="clear" (click)="filterBy(''); term.focus()"
+                aria-label="Clear transaction filter" i18n-aria-label="@@polish14.pending.reset">×</button>
+            }
+          </div>
+          <div class="pending-filters">
+            <button type="button" class="toggle-rates" (click)="ladder = !ladder" [attr.aria-expanded]="ladder" aria-controls="rate-panel">
+              <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" stroke-width="1.6" aria-hidden="true"><path d="M1 3h14M1 8h10M1 13h6"/></svg>
+              <span i18n="@@polish17.pending.rates">Fee rates &amp; size</span>
+              <span aria-hidden="true">{{ladder ? '⌃' : '⌄'}}</span>
+            </button>
+            @if (list.narrowed) {
+              <button class="reset-query" type="button" (click)="list.reset(); scrollList(); term.focus({preventScroll:true})" i18n="@@polish17.pending.reset">Clear filters</button>
+            }
+          </div>
+          <section class="ladder" id="rate-panel" [hidden]="!ladder">
+            @if (ladder) {
+              <div class="ladder-head">
+                <span>sat/B</span>
+                <div class="band-metrics" role="group" aria-label="Measure distribution by" i18n-aria-label="@@polish17.pending.metrics">
+                  @for (mode of modes; track mode.key) {
+                    <button type="button" (click)="metricBy = mode.key" [attr.aria-pressed]="metricBy === mode.key">{{mode.text}}</button>
+                  }
+                </div>
+              </div>
+              @for (label of bands; track label; let i = $index) {
+                @if (list.measure(i, metricBy); as bar) {
+                <button type="button" class="band" [attr.aria-pressed]="list.selected.has(i)"
+                  (click)="list.toggleBand(i); scrollList()" [disabled]="!list.distribution[i].count && !list.selected.has(i)">
+                  <span><i aria-hidden="true">{{list.selected.has(i) ? '✓' : ''}}</i>{{label}}</span>
+                  <span>{{bar.value | number}}{{metricBy === 'bytes' ? ' B' : metricBy === 'fees' ? ' sat' : ''}}</span>
+                  <span>{{!bar.total ? '—' : bar.part > 0 && bar.part < 0.01 ? '<0.01%' : (bar.part | number:'1.0-2') + '%'}}</span>
+                  <em aria-hidden="true" [style.width.%]="bar.part"></em>
+                </button>
+                }
+              }
+              <div class="limit">
+                <label for="pending-min" i18n="@@polish17.pending.minimum">Min size (B)</label>
+                <input id="pending-min" #min inputmode="numeric" autocomplete="off" type="text" placeholder="0" [value]="list.minSize" [attr.aria-invalid]="list.invalidSize"
+                  (input)="list.minimum(min.value); scrollList()" (keydown.escape)="list.minimum(''); $event.stopPropagation()">
+                <button type="button" [attr.aria-pressed]="list.minSize === '1000'" (click)="list.minimum(list.minSize === '1000' ? '' : '1000'); scrollList()">≥ 1,000 B</button>
+              </div>
+              <div i18n="@@polish17.pending.help">Select one or more ranges. Shares reflect the group, ID and size before rate filtering.</div>
+            }
+          </section>
+          @if (list.refined && !ladder) {
+            <div class="short-filters">
+              @for (i of list.selected; track i) {
+                <button type="button" (click)="list.toggleBand(i); scrollList()">{{bands[i]}} sat/B ×</button>
+              }
+              @if (list.minSize.trim()) {
+                <button type="button" (click)="list.minimum(''); scrollList()">≥ {{list.minSize}} B ×</button>
+              }
+            </div>
+          }
+          <div class="ledger-info" id="pending-result" role="status" aria-atomic="true">
+            @if (list.invalid) {
+              <span class="invalid" i18n="@@polish14.pending.invalid">Enter hexadecimal characters or a shortened ID with an ellipsis.</span>
+            } @else if (list.invalidSize) {
+              <span class="invalid" i18n="@@polish17.pending.badSize">Enter a nonnegative whole number of bytes.</span>
+            } @else if (!list.total && (list.scoped || list.refined)) {
+              <span i18n="@@polish17.pending.none">No results for these filters.</span>
+            } @else if (!list.total) {
+              <span i18n="@@polish14.pending.empty">No matching transactions in this projected block.</span>
+            } @else if (list.narrowed) {
+              @if (list.scope === 'left') { <span class="left-label" i18n="@@polish17.pending.past">Left this projection · baseline values</span> }
+              <span>{{list.total | number}} / {{list.groups[list.scope].length | number}} · {{list.bytes | number}} B · {{list.fees | number}} sat</span>
+            }
+            @if (list.total && (ladder || list.narrowed)) {
+              <span class="weighted"><span i18n="@@polish17.pending.weighted">Weighted rate</span> {{list.fees / list.bytes | number:'1.3-8'}} sat/B</span>
+            }
+          </div>
+          @if (list.total === 1 && list.narrowed && list.visible[0]?.vsize <= stateService.blockVSize && (rate$ | async)) {
+            <button type="button" class="use-match" (click)="useMatch()" i18n="@@polish14.pending.useSize">Use this size in the calculator</button>
+          }
+          @if (list.paging) {
+            <div class="pending-pager">
+              <button type="button" (click)="move(-1)" [disabled]="list.start === 0"
+                aria-label="Previous transactions" i18n-aria-label="@@polish14.pending.previous">‹</button>
+              <span aria-live="polite">{{list.start + 1 | number}}–{{list.end | number}} / {{list.total | number}}</span>
+              <button type="button" (click)="move(1)" [disabled]="list.end === list.total"
+                aria-label="Next transactions" i18n-aria-label="@@polish14.pending.next">›</button>
+              @if (list.canSkip) {
+                <button class="last" type="button" (click)="moveLast()" i18n="@@polish17.pending.last">Last page</button>
+              }
+              @if (list.start > 0) {
+                <button class="first" type="button" (click)="move(0)" i18n="@@polish14.pending.newest">Back to first result</button>
+              }
+            </div>
+          }
+          <div class="lines" id="pending-rows" #lines role="table" [hidden]="!list.total" tabindex="-1" aria-labelledby="pending-list"
+            (scroll)="list.hold(lines.scrollTop > 30)" [class.archived]="list.scope === 'left'" [attr.aria-rowcount]="list.total + 1">
+            <div class="fields" role="row" aria-rowindex="1">
+              @for (field of headings; track field.key) {
+                <div role="columnheader" [attr.aria-sort]="list.order === field.key ? (list.descending ? 'descending' : 'ascending') : null">
+                  <button type="button" (click)="sortBy(field.key)">{{field.name}}<i aria-hidden="true">{{list.order !== field.key ? '↕' : list.descending ? '↓' : '↑'}}</i></button>
+                </div>
+              }
+            </div>
+            @for (tx of list.visible; track tx.txid) {
+              <div class="fields" role="row" [attr.aria-rowindex]="list.start + $index + 2">
+                <div role="cell" class="identity">
+                  <a [routerLink]="['/tx' | relativeUrl, tx.txid]" [title]="tx.txid" (click)="rememberMatch($event, tx.txid)"
+                    [attr.aria-label]="tx.txid + (seenAt(tx.time) ? ' · ' + (seenAt(tx.time) | date:'yyyy-MM-dd HH:mm:ss':'UTC') + ' UTC' : '')">
+                    <bdi>{{list.label(tx.txid)}}</bdi>
+                    @if (list.scope === 'current' && list.isNew(tx.txid)) { <small class="arrived" i18n="@@polish17.pending.added">New</small> }
+                    @if (seenAt(tx.time); as timestamp) {
+                      <small [title]="(timestamp | date:'yyyy-MM-dd HH:mm:ss':'UTC') + ' UTC'">{{timestamp | date:'HH:mm:ss':'UTC'}} UTC</small>
+                    } @else { <small>—</small> }
+                  </a>
+                </div>
+                <span role="cell">{{tx.vsize | number}} B</span>
+                <span role="cell">{{tx.fee / tx.vsize | number:'1.3-8'}} sat/B</span>
+                <span role="cell">{{tx.fee | number}} sat</span>
+              </div>
+            }
+          </div>
+        </div>
+        <div *ngIf="webGlEnabled">
+          <h2 i18n>Transaction map</h2>
+          <div class="block-with-filters">
+            <app-mempool-block-overview [index]="mempoolBlockIndex" [managedByParent]="true" [showFilters]="false"></app-mempool-block-overview>
+          </div>
+        </div>
+      </div>
+    } @else if (feed.retry) {
+      <div class="empty" role="status">
+        <p i18n="@@pending.wait">Waiting for the latest transaction list.</p>
+        <button type="button" class="retry" (click)="retryList()" i18n="@@pending.retry">Retry</button>
+      </div>
+    } @else {
+      <p class="empty" role="status" i18n="@@pending.wait">Waiting for the latest transaction list.</p>
+    }
+  </div>
+  } @else {
+    <h1 i18n>Mempool</h1>
+    <p class="empty" role="status" i18n="@@pending.connect">Connecting to the mempool…</p>
+  }
 
-  <br>
-
+  <div class="pool-tools">
+    <section class="box activity" *ngIf="activity$ | async as activity">
+      <header>
+        <h2 i18n="@@wave.protocol.historical">Mempool peaks</h2>
+        <div class="activity-window" role="group" aria-label="History window" i18n-aria-label="@@wave.protocol.window">
+          @for (period of [2, 24]; track period) {
+            <button type="button" [attr.aria-pressed]="hours === period" (click)="setWindow(period)">{{period}}h</button>
+          }
+        </div>
+        <button type="button" class="refresh" [disabled]="activity.loading" (click)="refresh.next()" i18n="@@night.protocol.refresh">Refresh</button>
+      </header>
+      <div class="activity-mode" role="group" aria-label="Peak metric" i18n-aria-label="@@night.protocol.peakMetric">
+        <button type="button" [attr.aria-pressed]="metric === 'count'" (click)="selectMetric('count')"
+          i18n="@@night.protocol.mempoolCount">Transactions</button>
+        <button type="button" [attr.aria-pressed]="metric === 'total_fee'" (click)="selectMetric('total_fee')"
+          i18n="@@night.protocol.mempoolFees">Fees</button>
+        <button type="button" class="metric-bytes" [attr.aria-pressed]="metric === 'mempool_byte_weight'"
+          (click)="selectMetric('mempool_byte_weight')" i18n="@@wave.protocol.poolBytes">Size</button>
+      </div>
+      @if (activity.data?.[metric]; as data) {
+        @if (hours === 24) {
+          <p i18n="@@wave.protocol.maxHourly">Highest observed value per hour</p>
+        } @else if (metric === 'mempool_byte_weight') {
+          <p i18n="@@wave.protocol.peakSize">Highest pending size in each 5-minute window</p>
+        } @else if (metric === 'count') {
+          <p i18n="@@night.protocol.peakInfo">Highest pending count sampled every 5 minutes</p>
+        } @else {
+          <p i18n="@@night.protocol.feeInfo">Highest pending fee total in each 5-minute window</p>
+        }
+        @if (data.bars[interval ?? data.peak].sample; as selected) {
+          <div class="activity-info" *ngIf="{ previous: adjacent(data.bars, interval ?? data.peak, -1), next: adjacent(data.bars, interval ?? data.peak, 1) } as step">
+            <button class="interval-step" type="button" [disabled]="step.previous === null" (click)="selectInterval(step.previous)"
+              aria-label="Previous interval with samples" i18n-aria-label="@@pending.previous">‹</button>
+            <div aria-live="polite">
+              <b>{{metricValue(selected) | number}} {{units[metric]}}</b>
+              <span>{{ selected.added * 1000 | date:(hours === 2 ? 'HH:mm:ss' : 'MMM d, HH:mm:ss'):'UTC' }} UTC</span>
+            </div>
+            <button class="interval-step" type="button" [disabled]="step.next === null" (click)="selectInterval(step.next)"
+              aria-label="Next interval with samples" i18n-aria-label="@@pending.next">›</button>
+          </div>
+          <div class="same-sample">
+            <span i18n="@@wave.protocol.sameSample">At this time</span> ·
+            @if (metric !== 'count') { <span>{{(selected.count | number) ?? '—'}} TXs</span> }
+            @if (metric !== 'mempool_byte_weight' && selected.mempool_byte_weight != null) { <span>{{selected.mempool_byte_weight / 4 | number}} B</span> }
+            @if (metric !== 'total_fee') { <span>{{(selected.total_fee | number) ?? '—'}} sat</span> }
+          </div>
+        }
+        <div class="jump-time">
+          <button type="button" [disabled]="(interval ?? data.peak) === data.peak" (click)="selectInterval(null)"
+            i18n="@@polish14.pending.peak">Peak</button>
+          <button type="button" [disabled]="(interval ?? data.peak) === adjacent(data.bars, data.bars.length, -1)"
+            (click)="selectInterval(adjacent(data.bars, data.bars.length, -1))" i18n="@@polish14.pending.latest">Latest sample</button>
+        </div>
+        <div class="activity-bars" dir="ltr">
+          @for (bar of data.bars; track bar.start) {
+            <button type="button" [disabled]="!bar.sample" [attr.aria-pressed]="(interval ?? data.peak) === $index"
+              [attr.aria-label]="(bar.start * 1000 | date:'HH:mm':'UTC') + ' UTC · ' + (bar.sample ? metricValue(bar.sample) + ' ' + units[metric] : '—')"
+              (keydown)="activityKey($event, data.bars, $index)" (click)="selectInterval($index)">
+              @if (bar.sample) {
+                <i [style.height.%]="100 * bar.sample[metric] / data.max"></i>
+              } @else { <span>—</span> }
+            </button>
+          }
+        </div>
+        <div class="activity-axis" dir="ltr">
+          <span>{{ (data.end - hours * 3600) * 1000 | date:(hours === 2 ? 'HH:mm' : 'MMM d, HH:mm'):'UTC' }}</span>
+          <span>UTC</span>
+          <span>{{ data.end * 1000 | date:(hours === 2 ? 'HH:mm' : 'MMM d, HH:mm'):'UTC' }}</span>
+        </div>
+        @if (data.bars[interval ?? data.peak]; as bucket) {
+          <details class="snapshots">
+            <summary><span i18n="@@wave.protocol.samples">Interval snapshots</span> · {{bucket.observations.length}}</summary>
+            @if (bucket.sample) {
+              <div class="sample-bars" dir="ltr">
+                @for (row of bucket.observations; track $index) {
+                  <button type="button" [class.coincident]="bucket.duplicateTimes.has(row.added)" [attr.aria-pressed]="probe === row" (click)="probe = row"
+                    [attr.aria-label]="($index + 1) + ' · ' + (row.added * 1000 | date:'HH:mm:ss':'UTC') + ' UTC · ' + metricValue(row) + ' ' + units[metric]">
+                    <i [style.height.%]="100 * row[metric] / Math.max(1, bucket.sample[metric])"></i>
+                  </button>
+                }
+              </div>
+              @if (bucket.duplicateTimes.size) {
+                <p class="sample-warning"><span i18n="@@pulse.protocol.ambiguous">Seconds with multiple readings · order within each second unknown</span> · {{bucket.duplicateTimes.size}}</p>
+              }
+              @if (bucket.observations.includes(probe)) {
+                <div class="sample-reveal" aria-live="polite">
+                  <span>{{probe.added * 1000 | date:'HH:mm:ss':'UTC'}} UTC</span>
+                  <span>{{(probe.count | number) ?? '—'}} TXs</span>
+                  <span>{{probe.mempool_byte_weight != null ? (probe.mempool_byte_weight / 4 | number) : '—'}} B</span>
+                  <span>{{(probe.total_fee | number) ?? '—'}} sat</span>
+                  <button type="button" class="keep-sample" [attr.aria-pressed]="!!fixed" (click)="fixed = fixed ? null : probe">
+                    @if (fixed) { <span i18n="@@pending.unpin">Clear baseline</span> }
+                    @else { <span i18n="@@pending.pin">Set baseline</span> }
+                  </button>
+                </div>
+                @if (fixed) {
+                  <div class="sample-difference">
+                    <span>Δ · {{fixed.added * 1000 | date:'MMM d HH:mm:ss':'UTC'}} UTC</span>
+                    <span>{{(difference(probe.count, fixed.count) | number) ?? '—'}} TXs</span>
+                    <span>{{(difference(probe.mempool_byte_weight, fixed.mempool_byte_weight, 4) | number) ?? '—'}} B</span>
+                    <span>{{(difference(probe.total_fee, fixed.total_fee) | number) ?? '—'}} sat</span>
+                  </div>
+                }
+              }
+            }
+            <button type="button" class="snapshot-csv" [disabled]="!bucket.observations.length"
+              (click)="exportSamples(bucket.observations)" i18n="@@wave.protocol.exportSamples">Download interval · CSV</button>
+            <div class="observation-table">
+              <table>
+                <thead><tr><th>UTC</th><th>TXs</th><th>B</th><th>sat</th></tr></thead>
+                <tbody>
+                  @for (row of bucket.observations; track $index) {
+                    <tr [class.max-row]="row === bucket.sample" [class.observed]="row === probe">
+                      <td><button type="button" class="sample-time" [attr.aria-pressed]="probe === row" (click)="probe = row">{{row.added * 1000 | date:'HH:mm:ss':'UTC'}}</button></td>
+                      <td>{{(row.count | number) ?? '—'}}</td>
+                      <td>{{row.mempool_byte_weight != null ? (row.mempool_byte_weight / 4 | number) : '—'}}</td>
+                      <td>{{(row.total_fee | number) ?? '—'}}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </details>
+        }
+      } @else if (activity.loading) {
+        <span class="skeleton-loader"></span>
+      } @else {
+        <p role="status" i18n="@@night.protocol.missingHistory">Mempool history unavailable.</p>
+        <button class="retry" type="button" (click)="refresh.next()" i18n="@@pending.retry">Retry</button>
+      }
+    </section>
+    <section class="box pool-estimate">
+      <header>
+        <h2 i18n="@@night.protocol.estimate">Fee calculator</h2>
+      </header>
+      @if (((mempoolBlock$ | async) && (stateService.connectionState$ | async) === 2 && (rate$ | async)); as rate) {
+        <p><span i18n="@@night.protocol.referenceRate">Reference rate</span> · <b>{{rate.perKB / 1000 | number:'1.3-3'}} sat/B</b></p>
+        <label for="pool-bytes" i18n="@@night.protocol.sizeInBytes">Transaction size in bytes</label>
+        <div class="estimate-entry">
+          <input id="pool-bytes" #bytes class="form-control" type="text" inputmode="numeric"
+            [value]="sizeInput" (input)="setSize(bytes.value)" autocomplete="off"
+            [attr.aria-invalid]="validSize == null" [attr.aria-describedby]="validSize == null ? 'size-hint' : null">
+          @if (validSize; as size) {
+            <output for="pool-bytes">{{estimate(size, rate.perKB) | number}} sat</output>
+          }
+        </div>
+        @if (validSize == null) {
+          <p id="size-hint" role="status">
+            <span i18n="@@night.protocol.wholeBytes">Enter a whole number of bytes</span> · 1–{{stateService.blockVSize | number}}
+          </p>
+        }
+        <div class="byte-options">
+          @for (size of [250, 1000, 2500]; track size) {
+            <button type="button" [attr.aria-pressed]="validSize === size" (click)="setSize(size.toString())">{{size | number}} B</button>
+          }
+        </div>
+        @if (band(validSize, rate.perKB); as tier) {
+          <div class="fee-band">
+            <div><span i18n="@@pulse.protocol.samePrice">Same fee range</span> · {{tier.min | number}}–{{tier.max | number}} B</div>
+            <div class="tier-track" aria-hidden="true"><i [style.width.%]="100 * (validSize - tier.min + 1) / (tier.max - tier.min + 1)"></i></div>
+            <div><span i18n="@@pulse.protocol.room">Remaining</span> · {{tier.max - validSize | number}} B</div>
+            <button type="button" class="band-end" [disabled]="tier.max === validSize" (click)="setSize(tier.max.toString())" i18n="@@pulse.protocol.max">Use upper limit</button>
+            @if (tier.max < stateService.blockVSize) {
+              <button type="button" class="band-next" (click)="setSize((tier.max + 1).toString())" i18n="@@pulse.protocol.nextFee">Next tier ↗</button>
+            }
+          </div>
+        }
+        @if (stateService.transactions$ | async; as recent) {
+          @if (recent.length) {
+            <details #picker class="sample-picker" (toggle)="picker.open && snapshotChoices(recent)">
+              <summary i18n="@@night.protocol.fromRecent">Use a recently seen transaction</summary>
+              @for (tx of choices; track tx.txid) {
+                <button type="button" [title]="tx.txid" (click)="setSize(tx.vsize.toString(), tx); picker.open = false; bytes.focus()">
+                  <span>{{tx.txid.slice(0, 7)}}…{{tx.txid.slice(-5)}}</span>
+                  <span>{{tx.vsize | number}} B</span>
+                  <span>{{tx.fee | number}} sat</span>
+                </button>
+              } @empty {
+                <p i18n="@@night.protocol.noSizedTx">No transaction sizes available.</p>
+              }
+            </details>
+          }
+        }
+        @if (source; as tx) {
+          <div class="sample-source">
+            <a [routerLink]="['/tx' | relativeUrl, tx.txid]" [title]="tx.txid">{{tx.txid.slice(0, 7)}}…{{tx.txid.slice(-5)}} ↗</a>
+            <span><span i18n="@@night.protocol.observed">Observed fee</span> · {{tx.fee | number}} sat · {{tx.fee / tx.vsize | number:'1.3-8'}} sat/B</span>
+          </div>
+        }
+        @if (rate.perKB > 0) {
+          <details class="budget">
+            <summary i18n="@@wave.protocol.budget">Check a fee budget</summary>
+            <label for="fee-budget" i18n="@@wave.protocol.sats">Budget in satoshis</label>
+            <input id="fee-budget" class="form-control" type="text" inputmode="numeric" [attr.aria-invalid]="!!budgetInput && !available(rate.perKB)" [attr.aria-describedby]="budgetInput && !available(rate.perKB) ? 'budget-error' : null"
+              [value]="budgetInput" (input)="budgetInput = $any($event.target).value">
+            @if (available(rate.perKB); as capacity) {
+              <div class="budget-result" role="status">
+                <span i18n="@@wave.protocol.capacity">Size at reference rate, capped at one block</span> · <b>{{capacity.bytes | number}} B</b>
+                @if (capacity.missing > 0) {
+                  <div class="shortfall"><span i18n="@@wave.protocol.insufficient">Short of estimate</span> · {{capacity.missing | number}} sat</div>
+                } @else if (capacity.missing !== null) {
+                  <div class="spare"><span i18n="@@polish14.pending.spare">Budget left after estimated fee</span> · {{-capacity.missing | number}} sat</div>
+                }
+                @if (capacity.bytes > 0 && capacity.bytes !== validSize) {
+                  <button type="button" class="fill-budget" (click)="setSize(capacity.bytes.toString()); bytes.focus()" i18n="@@polish14.pending.fill">Use this size</button>
+                }
+              </div>
+            } @else if (budgetInput) {
+              <p id="budget-error" role="alert" i18n="@@wave.protocol.invalidBudget">Enter a nonnegative whole number of satoshis.</p>
+            }
+          </details>
+        }
+        <p i18n="@@night.protocol.roundedFee">Rounded up to a whole satoshi. This estimate does not guarantee confirmation.</p>
+      } @else {
+        <p role="status" i18n="@@night.protocol.noRate">Reference rate unavailable.</p>
+      }
+    </section>
+  </div>
 </div>

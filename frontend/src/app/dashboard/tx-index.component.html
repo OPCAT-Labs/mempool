@@ -1,0 +1,228 @@
+<main>
+  <nav>
+    <button type="button" class="ix-back" (click)="leave.emit()">
+      ← <span i18n="@@window600.back">Block overview</span>
+    </button>
+    <div class="ix-share">
+      <a
+        #windowLink
+        [routerLink]="['/' | relativeUrl]"
+        [queryParams]="{ at: blocks[0].height, view: 'fees', band: bands[band] ?? null }"
+        target="_blank"
+        rel="noopener"
+        i18n="@@window600.share"
+        >Window & fee band</a
+      >
+      <app-clipboard [text]="windowLink.href"></app-clipboard>
+    </div>
+    <button type="button" class="ix-export" [disabled]="!canSave" (click)="download()">
+      <span i18n="@@window600.export">Export matches</span> · CSV ↓
+    </button>
+  </nav>
+  <header>
+    <h1 tabindex="-1" i18n="@@window600.index">Transaction index</h1>
+    <b dir="ltr">#{{ blocks[0].height }} – #{{ blocks[blocks.length - 1].height }}</b>
+  </header>
+  <div class="ix-total">
+    <strong>{{ (count(blocks) | number) ?? '—' }}</strong> <span i18n="@@window600.users">User transactions</span>
+    <strong>{{ (fees(blocks) | number) ?? '—' }} sat</strong> <span i18n="@@window600.fees">Block fees</span>
+  </div>
+  @if (top && canSave) {
+    <button type="button" class="ix-peak" (click)="showTop()">
+      <span i18n="@@window600.top">Highest matching fee</span> <b>{{ top.item.fee | number }} sat</b> ↓
+    </button>
+  }
+  <div class="ix-coverage" [class.incomplete]="ready !== blocks.length" role="status">
+    <span i18n="@@window600.loaded">Summaries loaded</span> {{ ready }} / {{ blocks.length }} ·
+    {{ loaded | number }} <span i18n="@@night.txs">txs</span>
+  </div>
+  <div class="ix-overview" role="group" aria-label="User transactions" i18n-aria-label="@@window600.users">
+    @for (b of blocks; track b.id) {
+      <button
+        type="button"
+        class="ix-jump"
+        (click)="jump(b)"
+        [attr.aria-label]="'#' + b.height + ' · ' + (count([b]) ?? '—')"
+      >
+        <span dir="ltr"><span class="ix-hash">#</span>{{ b.height }}</span> <b>{{ count([b]) ?? '—' }}</b>
+        <i [style.width.%]="((count([b]) ?? 0) / peak) * 100"></i>
+      </button>
+    }
+  </div>
+  <p *ngIf="!state.isAnyTestnet()" class="ix-notice" i18n="@@window600.caution">
+    BTC candidates come from parent coinbases. They do not establish Bitcoin confirmation.
+  </p>
+  <div class="ix-key" i18n="@@window600.order">
+    User transactions in block order · fee in sat · excludes system record #0
+  </div>
+  <div class="ix-legend">
+    <input
+      #search
+      [attr.aria-invalid]="invalid"
+      class="ix-find"
+      type="search"
+      autocapitalize="none"
+      autocomplete="off"
+      spellcheck="false"
+      [value]="query"
+      (input)="find($any($event.target).value)"
+      aria-label="Transaction ID fragment"
+      i18n-aria-label="@@window600.fragment"
+      placeholder="Transaction ID fragment"
+      i18n-placeholder="@@window600.fragment"
+    /><button type="button" [attr.aria-pressed]="band === 0" (click)="filterBand(0)">0–1 sat</button>
+    <button type="button" class="ix-mid" [attr.aria-pressed]="band === 1" (click)="filterBand(1)">
+      2–4 sat
+    </button>
+    <button type="button" class="ix-high" [attr.aria-pressed]="band === 2" (click)="filterBand(2)">
+      ≥5 sat
+    </button>
+    @if (band >= 0 || query) {
+      <button
+        class="ix-clear"
+        type="button"
+        (click)="band = -1; find(''); search.focus()"
+        i18n="@@window600.reset"
+      >
+        Reset
+      </button>
+    }
+    @if (invalid) {
+      <span class="ix-warning" role="alert" i18n="@@window600.invalid">Use 1–64 hexadecimal characters.</span>
+    } @else if (band >= 0 || query) {
+      <span class="ix-match" role="status"
+        ><span i18n="@@window600.matched">Matches in loaded summaries</span> · {{ matchCount | number }}
+        <span i18n="@@night.txs">txs</span> · {{ matchFees | number }} sat</span
+      >
+    }
+  </div>
+  @for (group of groups; track group.rows[0].id) {
+    <section class="ix-group">
+      <div *ngIf="!state.isAnyTestnet()" class="ix-candidate">
+        <span i18n="@@window600.candidate">BTC candidate</span>
+        <b>{{ group.height ? '#' + group.height : '—' }}</b>
+        <span class="ix-sum"
+          >{{ (count(group.rows) | number) ?? '—' }} <span i18n="@@night.txs">txs</span> ·
+          {{ (fees(group.rows) | number) ?? '—' }} sat</span
+        >
+      </div>
+      @for (block of group.rows; track block.id) {
+        <div class="ix-row" tabindex="-1" [id]="'ix-' + block.id">
+          <a [routerLink]="['/block' | relativeUrl, block.id]">#{{ block.height }}</a>
+          <strong>{{ (count([block]) | number) ?? '—' }} <span i18n="@@night.txs">txs</span></strong>
+          <div class="ix-tape">
+            @if (data.get(block.id); as items) {
+              @for (
+                hit of hits.get(block.id) | slice: start(block.id) : start(block.id) + limit;
+                track hit.item.txid
+              ) {
+                @if (hit.item; as item) {
+                  <button
+                    type="button"
+                    class="ix-fee"
+                    (keydown)="move($event)"
+                    [class.ix-mid]="item.fee >= 2 && item.fee < 5"
+                    [class.ix-high]="item.fee >= 5"
+                    [attr.aria-pressed]="selection?.block.id === block.id && selection?.item.txid === item.txid"
+                    [attr.aria-label]="'#' + block.height + ' / #' + hit.position + ' · ' + item.fee + ' sat'"
+                    (click)="pickEntry(block, item, hit.position)"
+                  >
+                    {{ item.fee }}
+                  </button>
+                }
+              } @empty {
+                @if (items.length && invalid) {
+                  <span>—</span>
+                } @else if (items.length) {
+                  <span class="ix-empty" i18n="@@window600.none">No matches</span>
+                } @else {
+                  <span i18n="@@opcat.emptyBlock">No user transactions</span>
+                }
+              }
+              @if (hits.get(block.id)?.length > limit) {
+                <div class="ix-pages">
+                  <button
+                    class="ix-prev"
+                    type="button"
+                    [disabled]="!start(block.id)"
+                    (click)="flip(block.id, -1)"
+                    aria-label="Previous page"
+                    i18n-aria-label
+                  >
+                    ‹
+                  </button>
+                  {{ start(block.id) + 1 }} –
+                  {{
+                    start(block.id) + limit < hits.get(block.id).length
+                      ? start(block.id) + limit
+                      : hits.get(block.id).length
+                  }}
+                  / {{ hits.get(block.id).length }}
+                  <button
+                    class="ix-next"
+                    type="button"
+                    [disabled]="start(block.id) + limit >= hits.get(block.id).length"
+                    (click)="flip(block.id, 1)"
+                    aria-label="Next page"
+                    i18n-aria-label
+                  >
+                    ›
+                  </button>
+                </div>
+              }
+            } @else {
+              @if (data.has(block.id)) {
+                <span class="ix-missing" i18n="@@window600.missing">Summary unavailable</span>
+                <button
+                  type="button"
+                  class="ix-retry"
+                  (click)="data.delete(block.id); load([block])"
+                  i18n="@@night.sky.retry"
+                >
+                  Retry
+                </button>
+              } @else {
+                <span>…</span>
+              }
+            }
+          </div>
+          <span><small i18n="@@window600.whole">Block</small> {{ (fees([block]) | number) ?? '—' }} sat</span>
+        </div>
+        @if (selection?.block.id === block.id ? selection : null; as pick) {
+          <div class="ix-receipt" aria-live="polite" dir="ltr">
+            <strong>#{{ pick.block.height }} / #{{ pick.position }}</strong>
+            <a [routerLink]="['/tx' | relativeUrl, pick.item.txid]" dir="ltr">{{ pick.item.txid }} ↗</a>
+            <app-clipboard [text]="pick.item.txid"></app-clipboard>
+            @if (pick.item.vsize > 0) {
+              <span>{{ pick.item.vsize | number }} vB</span>
+            }
+            <b>{{ pick.item.fee | number }} sat</b>
+            <a
+              class="ix-ledger"
+              [routerLink]="['/tx' | relativeUrl, pick.item.txid]"
+              [queryParams]="{ showFlow: true, trace: 'ledger' }"
+              fragment="flow"
+              ><span i18n="@@window600.ledger">Script ledger</span> →</a
+            >
+            <button
+              class="ix-close"
+              type="button"
+              aria-label="Close"
+              i18n-aria-label="@@night.close"
+              (click)="dismiss()"
+            >
+              ×
+            </button>
+          </div>
+        }
+        @if (conflicts.has(block.id)) {
+          <div class="ix-conflict" role="status">
+            #{{ block.height }} · <span i18n="@@window600.sum">Summary total</span>
+            {{ conflicts.get(block.id) | number }} sat ≠ <span i18n="@@window600.fees">Block fees</span>
+            {{ fees([block]) | number }} sat
+          </div>
+        }
+      }
+    </section>
+  }
+</main>

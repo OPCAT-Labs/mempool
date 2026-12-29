@@ -1,3 +1,9 @@
+import { BlockFocusComponent } from './block-focus.component';
+import { BlockLensComponent } from '@app/dashboard/block-lens.component';
+import { BlockVisualizationComponent } from '@app/dashboard/block-visualization.component';
+import { BlockFrameComponent } from './block-frame.component';
+import { BlockDataComponent } from './block-data.component';
+import { SpendRunsComponent } from './spend-runs.component';
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Routes, RouterModule } from '@angular/router';
@@ -30,10 +36,16 @@ export class BlockRoutingModule { }
     CommonModule,
     BlockRoutingModule,
     SharedModule,
+    BlockLensComponent,
+    BlockVisualizationComponent,
   ],
   declarations: [
     BlockComponent,
     BlockTransactionsComponent,
+    BlockFocusComponent,
+    SpendRunsComponent,
+    BlockDataComponent,
+    BlockFrameComponent,
   ]
 })
 export class BlockModule { }

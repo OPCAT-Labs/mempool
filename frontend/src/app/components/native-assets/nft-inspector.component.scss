@@ -1,0 +1,163 @@
+
+:host { display: block; margin-top: 14px; white-space: normal; overflow-wrap: anywhere; }
+summary { cursor: pointer; color: var(--link-color); }
+.nft-form, .nft-data { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.nft-form {
+  margin-block: 12px;
+  label { margin: 0; }
+  input, button { padding: 7px 10px; border-radius: 5px; background: var(--bg); color: var(--fg); border: 1px solid #40587c; }
+  input { margin-inline-start: 8px; width: 100px; font-family: var(--data-font); }
+  input:invalid { border-color: var(--yellow); }
+  button { background: var(--primary); color: white; }
+}
+.nft-data {
+  padding: 14px;
+  background: var(--box-bg);
+  gap: 12px 32px;
+  border-radius: 6px;
+  a { display: block; margin-top: 3px; font: 13px var(--data-font); }
+}
+.nft-state { margin-top: 6px; border-inline-start: 3px solid var(--success); }
+
+.by-owner { margin-bottom:12px; }
+.by-owner input { width:min(340px,100%); margin:0; font-size:13px; }
+.nft-balance b { color:var(--success); }
+
+.local-choices { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; align-items:center; }
+.refresh-ids, .local-list, .local-choices button { min-height:38px; border:1px solid var(--border-color); background:var(--bg); color:var(--link-color); padding:6px 10px; border-radius:5px; }
+
+.check-mint { border:0; color:var(--link-color); background:transparent; padding:10px 0; }
+.mint-proof div { border-inline-start:2px solid var(--accent); padding-inline-start:12px; }
+.mint-proof b { display:block; color:var(--fg); }
+
+.script-audit { padding:12px 0 0; }
+.script-audit b { display:block; margin-block:8px; color:var(--success); }
+.script-audit b.different { color:var(--yellow); }
+.script-audit code { overflow-wrap:anywhere; color:var(--fg); }
+.script-audit div { margin-top:10px; }
+
+.nft-path { padding:12px; border-radius:8px; border:1px solid var(--border-color); background:var(--bg); font-size:12px; color:var(--text-muted); }
+.lineage { display:flex; align-items:center; gap:6px; margin-bottom:10px; }
+.lineage a { padding:8px; text-align:center; border:1px solid #35547c; border-radius:6px; overflow-wrap:anywhere; }
+.lineage i { flex:1; min-width:5px; border-top:1px dashed #709fe9; }
+.lineage a:last-child { color:var(--success); border-color:#326d6d; }
+.nft-path b { color:var(--fg); }
+.nft-state .nft-trace { padding:8px 12px; border-radius:6px; background:var(--active-bg); }
+.nft-check { display:flex; flex-wrap:wrap; gap:6px 12px; margin:6px 0 12px; font-size:12px; color:var(--success); }
+.nft-check .conflict { color:var(--yellow); }
+.nft-variance { flex-basis:100%; display:flex; flex-wrap:wrap; gap:12px; padding:9px; border-inline-start:2px solid var(--yellow); background:var(--bg); }
+
+.count-check { color:var(--success); font:13px var(--data-font); }
+.ids-lag, .duplicate-ids, .count-check.problem { color:var(--yellow); }
+
+.local-choices input.find-id { font:16px var(--data-font); padding:8px; width:min(100%,230px); color:var(--fg); background:var(--bg); border:1px solid var(--border-color); border-radius:5px; }
+.local-choices .id-absent { color:var(--text-muted); }
+
+.local-choice[aria-pressed=true] { color:var(--success); border-color:currentColor; }
+
+.holder-check { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:10px; font-size:13px; }
+.same-holder { color:var(--success); }
+
+.nft-script-error { color:var(--yellow); font-size:13px; margin-top:10px; }
+.nft-state.unverified { border-inline-start-color:var(--yellow); }
+.script-audit code { white-space:normal; word-break:break-all; }
+
+app-output-spend { margin-top:10px; }
+
+.nft-reference { display:flex; gap:8px; align-items:center; margin-bottom:10px; }
+.nft-permalink { font:13px/1.5 var(--data-font); overflow-wrap:anywhere; }
+
+.nft-failure, .nft-output-failure, .nft-owner-failure {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 8px;
+}
+
+.nft-form input, .nft-data > *, .nft-reference > *, .local-choices > * { min-width: 0; max-width: 100%; }
+.nft-form label, .nft-form button, .refresh-ids, .local-list { max-width: 100%; white-space: normal; }
+.invalid-serial { color: var(--yellow); }
+@media (max-width: 575px) {
+  .nft-form input, .by-owner input { font-size: 16px; }
+  .nft-form label { display: flex; align-items: center; }
+  .nft-form label input { width: 12ch; }
+  .nft-form button, .local-choices button, .local-list, .refresh-ids, summary { min-height: 42px; }
+  summary { padding-block: 10px; }
+}
+
+.id-filter, .nft-pager { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.id-filter { flex-basis:100%; }
+.id-results, .nft-pager span { color:var(--text-muted); font-size:13px; }
+.nft-form input[aria-invalid=true], .local-choices input[aria-invalid=true] { border-color:var(--yellow); }
+.serial-form label { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.nft-form.serial-form label input { width:calc(17ch + 22px); margin:0; font-size:16px; }
+.nft-pager { margin:0 0 12px; gap:12px; }
+.nft-pager bdi { color:var(--fg); font:600 14px var(--data-font); }
+.nft-pager button {
+  min-width:44px;
+  min-height:44px;
+  background:var(--box-bg);
+  color:var(--link-color);
+  border:1px solid var(--border-color);
+  border-radius:8px;
+  &:disabled { opacity:.45; cursor:default; }
+}
+.nft-reference { flex-wrap:wrap; }
+.nft-gallery { display:inline-flex; align-items:center; min-height:44px; }
+.nft-pager bdi { margin-inline:5px 10px; }
+.mint-record > div > span { display:block; }
+.mint-record a { display:inline-flex; align-items:center; min-height:36px; }
+.nft-path.stale .lineage a:last-child { color:var(--yellow); border-color:currentColor; }
+@media (max-width:575px) {
+  .nft-pager { flex-wrap:nowrap; justify-content:space-between; text-align:center; }
+  .mint-record { display:grid; gap:1px; padding:6px 12px; }
+  .mint-record > div { display:grid; align-items:center; grid-template-columns:minmax(56px,1fr) minmax(0, 115px) 32px; column-gap:6px; }
+  .mint-record a { margin:0; min-width:0; justify-content:end; font-size:12px; text-align:end; }
+  .mint-record app-clipboard { justify-self:center; }
+  .mint-record .nft-block { grid-column:2 / -1; }
+  .id-filter .find-id { flex:1 1 211px; min-width:0; }
+  .local-choices { gap:6px; }
+  .local-choices .local-choice { min-width:68px; padding-inline:8px; }
+  .nft-balance { padding:10px; gap:8px 14px; }
+  .by-owner .nft-form { gap:8px; }
+  .by-owner .nft-form input { flex:1; min-width:124px; }
+  .serial-form { gap:8px; align-items:flex-end; }
+  .serial-form label { flex:1 1 185px; min-width:0; }
+  .nft-form.serial-form label input { width:100%; min-height:44px; }
+  .serial-form button, .local-choices .find-id { min-height:44px; }
+}
+
+.local-choices .id-filter { flex-wrap:nowrap; }
+.local-choices .find-id { flex:1; min-width:0; min-height:44px; }
+.local-choices .id-order { flex-shrink:0; min-width:48px; min-height:44px; font:14px var(--data-font); }
+.local-choices .id-order[aria-pressed=true] { border-color:var(--success); color:var(--success); }
+.id-issue, .id-coverage, .id-tools { flex-basis:100%; }
+.id-coverage {
+  padding:12px;
+  background:var(--bg);
+  border:1px solid var(--border-color);
+  border-radius:8px;
+  font-size:13px;
+  color:var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.id-ledger,.id-tools,.id-position { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; }
+.id-position,.id-ledger { justify-content:space-between; }
+.id-position { font-size:13px; color:var(--text-muted); }
+.id-found { color:var(--fg); font:600 14px var(--data-font); }
+.id-bar { height:5px; border-radius:5px; background:var(--border-color); margin:10px 0 4px; overflow:hidden; }
+.id-bar i { display:block; height:100%; background:var(--success); }
+.id-gaps,.id-overlap,.id-warning { display:block; margin-top:8px; }
+.id-gaps bdi { display:block; margin-top:4px; color:var(--yellow); font:14px/1.55 var(--data-font); }
+.id-position .id-back, .local-choices .id-export, .id-pair {
+  display:inline-flex; align-items:center; min-height:44px;
+  color:var(--link-color); font-size:13px; padding:0; background:none; border:0;
+}
+.id-tools .id-export { margin-inline-start:auto; }
+.id-back:focus-visible,.id-pair:focus-visible,.local-choices :is(input,button):focus-visible { outline:2px solid var(--success); outline-offset:2px; }
+.local-choices .local-choice { min-height:44px; min-width:72px; font-size:13px; overflow-wrap:anywhere; }
+@media(max-width:420px) {
+  .local-choices .find-id::placeholder { font-size:13px; }
+  .id-tools { gap:2px 10px; }
+}

@@ -1,7 +1,8 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable, throwError } from 'rxjs';
-import { map, catchError } from 'rxjs/operators';
+import { Observable } from 'rxjs';
+import { map } from 'rxjs/operators';
+import { catalogAsset, catalogSuggestions } from '@app/components/native-assets/catalog-page';
 
 // Response wrapper interfaces
 export interface ApiResponse<T> {
@@ -355,13 +356,13 @@ export class TrackerService {
     return this.http.get<ApiResponse<{ tokens: TokenInfo[] }>>(
       `${this.apiBaseUrl}/tokens/search`,
       { params }
-    ).pipe(map(response => response?.data?.tokens || []));
+    ).pipe(map(response => catalogSuggestions(response, offset, limit)));
   }
 
-  getTokenInfo(tokenIdOrTokenScriptHash: string): Observable<TokenInfo> {
+  getTokenInfo(key: string): Observable<TokenInfo | null> {
     return this.http.get<ApiResponse<TokenInfo>>(
-      `${this.apiBaseUrl}/tokens/${tokenIdOrTokenScriptHash}`
-    ).pipe(map(response => this.handleResponse(response)));
+      `${this.apiBaseUrl}/tokens/${key}`
+    ).pipe(map(response => catalogAsset(this.handleResponse(response), key, false)));
   }
 
   getTokenIcon(tokenIdOrTokenScriptHash: string): string {
@@ -533,10 +534,10 @@ export class TrackerService {
     ).pipe(map(response => this.handleResponse(response)));
   }
 
-  getCollectionInfo(collectionIdOrAddr: string): Observable<CollectionInfo> {
+  getCollectionInfo(key: string): Observable<CollectionInfo | null> {
     return this.http.get<ApiResponse<CollectionInfo>>(
-      `${this.apiBaseUrl}/collections/${collectionIdOrAddr}`
-    ).pipe(map(response => this.handleResponse(response)));
+      `${this.apiBaseUrl}/collections/${key}`
+    ).pipe(map(response => catalogAsset(this.handleResponse(response), key, true)));
   }
 
   getCollectionContent(collectionIdOrAddr: string): Observable<Blob> {

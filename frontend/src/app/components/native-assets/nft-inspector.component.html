@@ -1,0 +1,335 @@
+<details class="by-owner">
+  <summary i18n="@@wave.protocol.byOwner">Check collection balance</summary>
+  <form class="nft-form" (submit)="$event.preventDefault(); balance(owner.value)">
+    <input #owner required type="search" maxlength="96" (input)="resetOwner()"
+           aria-label="Address or contract hash" placeholder="Address or contract hash"
+           i18n-aria-label="@@night.protocol.owner" i18n-placeholder="@@night.protocol.owner">
+    <button type="submit" i18n="@@night.protocol.balance">Check balance</button>
+  </form>
+  @if (invalid) {
+    <span role="alert" i18n="@@collection.ownerNetwork">Enter an address for this network or a 64-character script hash.</span>
+  }
+  <ng-template #ownerFailure>
+    <div role="alert" class="nft-owner-failure">
+      <span i18n="@@night.protocol.unavailable">Index data unavailable.</span>
+      <button class="refresh-ids" type="button" (click)="retryOwner.next()" i18n="@@night.sky.retry">Retry</button>
+    </div>
+  </ng-template>
+  @if (balance$) {
+    @if (balance$ | async; as result) {
+      @if (result.count !== null) {
+        <div class="nft-data nft-balance">
+          <a [routerLink]="['/address' | relativeUrl, result.address]" [title]="result.address">{{result.address.slice(0,8)}}…{{result.address.slice(-6)}}</a>
+          <span><span i18n="@@night.protocol.confirmed">Confirmed</span> · <b>{{result.count}} NFT</b></span>
+          @if (validHeight(result.tip)) {
+            <a class="nft-height" [routerLink]="['/block' | relativeUrl, result.tip]"><span i18n="@@night.protocol.asOf">Indexed at</span> #{{result.tip | number}}</a>
+          }
+          @if (locals$) {
+            <button type="button" class="refresh-ids" (click)="refresh(result.address)" i18n="@@assets600.refreshIds">Refresh balance and IDs</button>
+          }
+          <button type="button" class="local-list" (click)="loadIds(result.address)" [attr.aria-expanded]="!!locals$" i18n="@@wave.protocol.localIds">View local IDs</button>
+        </div>
+        @if (locals$) {
+          @if (locals$ | async; as items) {
+            @if (items.duplicate) {
+              <span class="duplicate-ids" role="alert" i18n="@@assets600.idDuplicate">Duplicate local IDs. The list cannot be verified.</span>
+            } @else if (items.ids) {
+              <div #choices class="local-choices">
+                @if (validHeight(items.tip)) { <a class="nft-height" [routerLink]="['/block' | relativeUrl, items.tip]">#{{items.tip | number}}</a> }
+                @if (validHeight(items.tip) && items.tip === result.tip) {
+                  <span class="count-check" [class.problem]="items.ids.length.toString() !== result.count">
+                    {{items.ids.length}} / {{result.count}} ·
+                    @if (items.ids.length.toString() === result.count) { <span i18n="@@assets600.countOk">ID count matches</span> }
+                    @else { <span i18n="@@assets600.countOff">ID count differs</span> }
+                  </span>
+                } @else {
+                  <span class="ids-lag" i18n="@@pulse.protocol.heightMismatch">Index heights differ or are missing. Compare amounts at the same height.</span>
+                }
+                @if (matchingIds(items.ids); as filter) {
+                  <div class="id-filter">
+                    <input #seek type="search" class="find-id" [value]="idQuery" autocomplete="off"
+                      [attr.aria-invalid]="filter.ids === null" enterkeyhint="go" spellcheck="false"
+                      aria-label="IDs or ranges" placeholder="IDs or ranges · 2, 5–20"
+                      i18n-aria-label="@@polish27.art.ids" i18n-placeholder="@@polish27.art.example"
+                      (paste)="pasteIds($event,seek)" (input)="editIds(seek.value)"
+                      (keydown)="confirmChoice($event, result.address, items.tip, filter.ids)"
+                      (keydown.escape)="seek.value = ''; editIds(''); $event.stopPropagation()">
+                    @if (items.ids.length > 1) {
+                      <button type="button" class="id-order" [attr.aria-pressed]="reverse" (click)="sortIds(items.ids)"
+                        aria-label="Largest ID first" i18n-aria-label="@@polish27.art.sort"># {{reverse ? '↓' : '↑'}}</button>
+                    }
+                  </div>
+                  @if (filter.ids === null) {
+                    <span class="id-issue ids-lag" role="alert">
+                      @if (filter.position) { <span i18n="@@polish27.art.part">Entry</span> {{filter.position}} · }
+                      @if (filter.error === 'long') { <span i18n="@@polish27.art.long">Use up to 2,048 characters.</span> }
+                      @else if (filter.error === 'order') { <span i18n="@@polish27.art.order">Put the smaller ID first.</span> }
+                      @else { <span i18n="@@polish27.art.syntax">Separate IDs and ranges with commas, e.g. 2, 5–20.</span> }
+                    </span>
+                  } @else {
+                    @if (filter.requested) {
+                      <div class="id-coverage" role="status">
+                        <div class="id-ledger">
+                          <span i18n="@@polish27.art.listed">Listed IDs</span>
+                          <bdi class="id-found" dir="ltr">{{filter.ids.length}} / {{filter.requested}}</bdi>
+                        </div>
+                        <div class="id-bar" aria-hidden="true">
+                          <i [style.width.%]="filter.ids.length * 100 / +filter.requested"></i>
+                        </div>
+                        @if (filter.repeated !== '0') {
+                          <div class="id-overlap"><span i18n="@@polish27.art.overlap">Repeated entries counted once</span> · {{filter.repeated}}</div>
+                        }
+                        @if (!aligned(result, items)) {
+                          <span class="id-warning ids-lag" i18n="@@polish27.art.partial">Balance and list not reconciled. Missing IDs cannot be determined.</span>
+                        } @else if (filter.gaps.length) {
+                          <div class="id-gaps">
+                            <span i18n="@@polish27.art.unlisted">Not in the indexed list</span> · {{filter.omitted}}
+                            <bdi dir="ltr">{{filter.gaps.slice(0,6).join(' · ')}}</bdi>
+                            @if (filter.gaps.length > 6) {
+                              <span class="id-extra" i18n="@@polish27.art.extra">All remaining ranges are in the JSON file.</span>
+                            }
+                          </div>
+                        }
+                      </div>
+                    }
+                    <div class="id-tools">
+                      @if (filter.ids.length) {
+                        <span role="status" class="id-results"><span i18n="@@polish15.art.shown">Shown</span> {{filter.ids.length > limit ? limit : filter.ids.length}} / {{filter.ids.length}}</span>
+                      }
+                      @if (filter.ids.length === 2) {
+                        <a class="id-pair" [routerLink]="[]" [queryParams]="{id:collection,nft:filter.ids[0],pair:filter.ids[1]}" i18n="@@polish27.art.pair">Compare both files ↗</a>
+                      }
+                      <button class="id-export" type="button" (click)="exportIds(result,items,filter)"
+                        aria-label="Export all matching IDs and index heights as JSON" i18n-aria-label="@@polish27.art.export">JSON ↓</button>
+                    </div>
+                    @for (id of filter.ids.slice(0, limit); track id) {
+                      <button type="button" class="local-choice" [attr.aria-pressed]="fromOwner?.id === id"
+                        (click)="choose(id, result.address, items.tip, filter.ids)">NFT #{{id}}</button>
+                    } @empty {
+                      @if (idQuery && aligned(result, items)) { <span class="id-absent" role="status" i18n="@@assets600.missingId">ID not in this list</span> }
+                      @else if (!idQuery) { <span i18n="@@wave.protocol.noLocal">No indexed IDs.</span> }
+                    }
+                    @if (filter.ids.length > limit) {
+                      <button class="id-more" type="button" (click)="limit = limit + 24" i18n="@@wave.protocol.moreLocal">Show more IDs</button>
+                    }
+                    @if (limit > 24) {
+                      <button class="id-less" type="button" (click)="limit = 24" i18n="@@polish15.art.less">Show fewer</button>
+                    }
+                  }
+                }
+              </div>
+            } @else { <ng-container *ngTemplateOutlet="ownerFailure"></ng-container> }
+          } @else { <span role="status" i18n="@@night.protocol.lookup">Loading…</span> }
+        }
+      } @else { <ng-container *ngTemplateOutlet="ownerFailure"></ng-container> }
+    } @else { <span role="status" i18n="@@night.protocol.lookup">Loading…</span> }
+  }
+</details>
+<details #inspector [open]="initialId !== null">
+  <summary i18n="@@night.protocol.inspectNft">Look up an NFT</summary>
+  <form class="nft-form serial-form" (submit)="$event.preventDefault(); find(number.value)">
+    <label>
+      <span i18n="@@polish27.art.nftLink">ID or NFT link</span>
+      <input #number inputmode="numeric" required [value]="initialId ?? '0'" (input)="clearRecord()"
+             dir="ltr" autocomplete="off" enterkeyhint="search" [attr.aria-invalid]="invalidSerial || !!linkIssue"
+             placeholder="ID or NFT link" i18n-placeholder="@@polish27.art.nftLink">
+    </label>
+    <button type="submit" i18n="@@night.protocol.findNft">Find NFT</button>
+  </form>
+  @if (linkIssue) {
+    <span class="id-link-alert ids-lag" role="alert">
+      @switch (linkIssue) {
+        @case ('collection') {<span i18n="@@polish27.art.collection">This link is for a different collection.</span>}
+        @case ('network') {<span i18n="@@polish27.art.network">This link is for a different network.</span>}
+        @default {<span i18n="@@polish27.art.badUrl">Paste an OP_CAT NFT link with a single local ID.</span>}
+      }
+    </span>
+  }
+  @if (invalidSerial) {
+    <span class="invalid-serial" role="alert" i18n="@@collection.invalidSerial">Enter a local ID from 0 to 9007199254740991 without leading zeros.</span>
+  }
+  @if (selected !== null) {
+    @if (fromOwner; as held) {
+      <div class="id-position">
+        <button type="button" class="id-back" (click)="backToIds()" i18n="@@polish27.art.back">↑ Back to selected ID</button>
+        <bdi dir="ltr">{{selectionIndex}} / {{held.ids.length}}</bdi>
+      </div>
+    }
+    <div class="nft-pager">
+      <button type="button" [disabled]="previous === null" (click)="step(previous)" aria-label="Previous ID" i18n-aria-label="@@polish15.art.prev">←</button>
+      <span aria-live="polite">
+        @if (fromOwner) { <span i18n="@@polish15.art.selection">Selected IDs</span> }
+        <bdi [class.visually-hidden]="!fromOwner">#{{selected}}</bdi>
+        <a class="nft-gallery" [routerLink]="[]" [queryParams]="{id: collection, gallery: selected}" i18n="@@polish15.art.gallery">Gallery from this ID →</a>
+      </span>
+      <button type="button" [disabled]="next === null" (click)="step(next)" aria-label="Next ID" i18n-aria-label="@@polish15.art.next">→</button>
+    </div>
+  }
+  @if (result$) {
+    @if (result$ | async; as result) {
+      @if (result.info; as item) {
+        <div class="nft-reference">
+          <a #permalink class="nft-permalink" [routerLink]="[]" [queryParams]="{id: collection, nft: item.localId}" [title]="collection">
+            CAT721 · {{collection.slice(0,8)}}…{{collection.slice(-6)}} · #{{item.localId}} ↗
+          </a>
+          <app-clipboard [text]="permalink.href"></app-clipboard>
+        </div>
+        <div class="nft-data mint-record">
+          <div><span i18n="@@night.protocol.commit">Commit tx</span>
+            <a class="nft-commit" [routerLink]="['/tx' | relativeUrl, item.commitTxid]" [title]="item.commitTxid">{{ item.commitTxid.slice(0,8) }}…{{ item.commitTxid.slice(-6) }}</a>
+            <app-clipboard [text]="item.commitTxid"></app-clipboard>
+          </div>
+          <div><span i18n="@@night.protocol.mint">Mint tx</span>
+            <a class="nft-mint" [routerLink]="['/tx' | relativeUrl, item.mintTxid]" [title]="item.mintTxid">{{ item.mintTxid.slice(0,8) }}…{{ item.mintTxid.slice(-6) }}</a>
+            <app-clipboard [text]="item.mintTxid"></app-clipboard>
+          </div>
+          @if (validHeight(item.mintHeight)) {
+            <div><span i18n="@@night.protocol.mintBlock">Mint block</span>
+              <a class="nft-block" [routerLink]="['/block' | relativeUrl, item.mintHeight]">#{{ item.mintHeight | number }}</a>
+            </div>
+          }
+        </div>
+        <app-nft-pair [item]="item" [contract]="contract" [minter]="minter"></app-nft-pair>
+        <app-nft-origin [item]="item" [minter]="minter" [contract]="contract"></app-nft-origin>
+        <button class="check-mint" type="button" (click)="inspectMint(item)" [attr.aria-expanded]="!!proof$" i18n="@@wave.protocol.mintProof">Check both confirmations</button>
+        @if (proof$) {
+          @if (proof$ | async; as rows) {
+            <div class="mint-proof nft-data">
+              @for (tx of rows; track $index) {
+                <div>
+                  @if ($index === 0) { <b i18n="@@night.protocol.commit">Commit tx</b> }
+                  @else { <b i18n="@@night.protocol.mint">Mint tx</b> }
+                  @if (!tx) { <span i18n="@@wave.protocol.noStatus">Status unavailable</span> }
+                  @else if (!tx.confirmed) { <span i18n="@@wave.protocol.unconfirmed">Unconfirmed</span> }
+                  @else {
+                    <a [routerLink]="['/block' | relativeUrl, tx.hash]" [title]="tx.hash">#{{tx.height | number}}</a>
+                    {{tx.time * 1000 | date:'medium':'UTC'}} UTC
+                  }
+                </div>
+              }
+            </div>
+            @if (!rows[0]?.confirmed || !rows[1]?.confirmed) {
+              <button class="mint-retry refresh-ids" type="button" (click)="inspectMint(item, rows)" i18n="@@polish15.art.recheck">Recheck pending or unavailable transactions</button>
+            }
+            @if (rows[1]?.confirmed) {
+              <div class="nft-check">
+                @if (rows[0]?.confirmed) {
+                  @if (rows[0].height > rows[1].height) {
+                    <span class="conflict mint-order" role="alert" i18n="@@polish15.art.reverse">Mint block precedes commit. Check both transactions.</span>
+                  } @else if (rows[0].height !== rows[1].height) {
+                    <span i18n="@@pulse.protocol.mintDistance">Mint height − commit height</span> · {{rows[1].height - rows[0].height | number}}
+                  } @else if (rows[0].hash.toLowerCase() === rows[1].hash.toLowerCase()) {
+                    <span i18n="@@pulse.protocol.sameBlock">Same block</span>
+                  } @else { <span class="conflict" i18n="@@pulse.protocol.conflict">Same height with different block IDs</span> }
+                }
+                @if (validHeight(item.mintHeight)) {
+                  @if (item.mintHeight === rows[1].height) { <span i18n="@@pulse.protocol.agrees">Index agrees on mint height</span> }
+                  @else {
+                    <span class="conflict" i18n="@@pulse.protocol.disagrees">Mint height differs from index</span>
+                    <div class="nft-variance">
+                      <a [routerLink]="['/block' | relativeUrl, item.mintHeight]"><span i18n="@@pulse.protocol.indexed">Index</span> #{{item.mintHeight | number}}</a>
+                      <a [routerLink]="['/block' | relativeUrl, rows[1].hash]"><span i18n="@@pulse.protocol.node">Node</span> #{{rows[1].height | number}}</a>
+                    </div>
+                  }
+                }
+              </div>
+            }
+          } @else { <span role="status" i18n="@@night.protocol.lookup">Loading…</span> }
+        }
+        @if (state$ | async; as state) {
+          @if (state.record; as record) {
+            <div class="nft-path" [class.stale]="predatesMint(record.trackerBlockHeight, item.mintHeight)">
+              <div class="lineage">
+                <a [routerLink]="['/tx' | relativeUrl, item.commitTxid]" i18n="@@night.protocol.commit">Commit tx</a>
+                <i></i>
+                <a [routerLink]="['/tx' | relativeUrl, item.mintTxid]" i18n="@@night.protocol.mint">Mint tx</a>
+                <i></i>
+                <a [routerLink]="['/tx' | relativeUrl, record.utxo.txId + ':' + record.utxo.outputIndex]">
+                  @if (item.mintTxid.toLowerCase() === record.utxo.txId.toLowerCase()) {
+                    <span i18n="@@pulse.protocol.original">Mint output</span>
+                  } @else { <span i18n="@@pulse.protocol.later">Other output</span> }
+                </a>
+              </div>
+              @if (age(record.trackerBlockHeight, item.mintHeight) !== null) {
+                <span i18n="@@pulse.protocol.age">Indexed height − mint height</span> · <b>{{age(record.trackerBlockHeight, item.mintHeight) | number}}</b>
+              } @else if (validHeight(record.trackerBlockHeight) && validHeight(item.mintHeight)) {
+                <span class="ids-lag output-lag" role="alert" i18n="@@polish15.art.behind">The output index predates minting. The current holder cannot be confirmed.</span>
+              }
+            </div>
+            @if (!contractMatches(record.utxo.script)) {
+              <div class="nft-script-error" role="alert" i18n="@@assets600.badCollection">Could not match this output to the collection script.</div>
+            }
+            <div class="nft-data nft-state" [class.unverified]="predatesMint(record.trackerBlockHeight, item.mintHeight) || !contractMatches(record.utxo.script)">
+              <div><span i18n="@@assets600.indexedOutput">Indexed output</span> · <span i18n="@@assets600.carrier">Carrier</span> {{validSatoshis(record.utxo.satoshis) ? (record.utxo.satoshis | number) : '—'}} sat
+                <a class="nft-utxo" [routerLink]="['/tx' | relativeUrl, record.utxo.txId + ':' + record.utxo.outputIndex]">{{record.utxo.txId.slice(0,8)}}…{{record.utxo.txId.slice(-6)}}:{{record.utxo.outputIndex}}</a>
+              </div>
+              <a class="nft-trace" [routerLink]="['/tx' | relativeUrl, record.utxo.txId]" fragment="flow"
+                [queryParams]="{showFlow: true, trace: 'vout-' + record.utxo.outputIndex}">
+                <span i18n="@@pulse.protocol.trace">Trace output</span> · vout:{{record.utxo.outputIndex}} ↗
+              </a>
+              @if (record.utxo.state.address | catOwnerAddress; as address) {
+                <div><span i18n="@@night.protocol.nftOwner">Holder</span>
+                  <a class="nft-owner" [routerLink]="['/address' | relativeUrl, address]" [title]="address">{{address.slice(0,9)}}…{{address.slice(-7)}}</a>
+                </div>
+              }
+              @if (validHeight(record.trackerBlockHeight)) {
+                <div><span i18n="@@night.protocol.asOf">Indexed at</span>
+                  <a [routerLink]="['/block' | relativeUrl, record.trackerBlockHeight]">#{{record.trackerBlockHeight | number}}</a>
+                </div>
+              }
+            </div>
+            <app-output-spend [txid]="record.utxo.txId" [output]="record.utxo.outputIndex"></app-output-spend>
+            @if (fromOwner; as source) {
+              <div class="holder-check">
+                <span><span i18n="@@assets600.idsSource">ID list</span> #{{validHeight(source.tip) ? (source.tip | number) : '—'}}</span>
+                <span>UTXO #{{validHeight(record.trackerBlockHeight) ? (record.trackerBlockHeight | number) : '—'}}</span>
+                @if (!validHeight(source.tip) || source.tip !== record.trackerBlockHeight) {
+                  <span class="ids-lag" i18n="@@assets600.separate">Different or missing heights. Holder not compared.</span>
+                } @else if (!predatesMint(record.trackerBlockHeight, item.mintHeight) && contractMatches(record.utxo.script)) {
+                  @switch (holderMatches(record.utxo.state.address | catOwnerAddress)) {
+                    @case (true) { <span class="same-holder" i18n="@@assets600.sameOwner">Holder matches the queried address</span> }
+                    @case (false) { <span class="ids-lag" i18n="@@assets600.otherOwner">Holder differs from the queried address</span> }
+                    @default { <span i18n="@@assets600.unknown">Unknown</span> }
+                  }
+                }
+              </div>
+            }
+            @if (hashMatches(record.utxo.script)) {
+              <details class="script-audit">
+                <summary i18n="@@wave.protocol.compareScript">Compare output script and collection</summary>
+                @if (contract) {
+                  @if (contract.toLowerCase() === record.utxo.script.toLowerCase()) {
+                    <b i18n="@@wave.protocol.sameScript">Output script ID matches the collection.</b>
+                  } @else { <b class="different" i18n="@@wave.protocol.diffScript">Script IDs differ.</b> }
+                }
+                <code>{{record.utxo.script}}</code><app-clipboard [text]="record.utxo.script"></app-clipboard>
+                @if (hex.test(record.utxo.data)) {
+                  <div><span i18n="@@wave.protocol.stateBytes">Output data</span> · {{record.utxo.data.length / 2}} B</div>
+                  <code>{{record.utxo.data}}</code><app-clipboard [text]="record.utxo.data"></app-clipboard>
+                }
+              </details>
+            }
+          } @else if (state.failed) {
+            <div role="alert" class="nft-output-failure">
+              <span i18n="@@assets.outputUnavailable">The current NFT output could not be verified.</span>
+              <button class="refresh-ids" type="button" (click)="loadOutput(item.localId)" i18n="@@night.sky.retry">Retry</button>
+            </div>
+          } @else {
+            <span role="status" i18n="@@night.protocol.noOutput">No current output available from the indexer.</span>
+          }
+        } @else {
+          <span role="status" i18n="@@night.protocol.lookup">Loading…</span>
+        }
+      } @else if (result.error) {
+        <div role="alert" class="nft-failure">
+          <span i18n="@@night.protocol.unavailable">Index data unavailable.</span>
+          <button class="refresh-ids" type="button" (click)="lookup(number.value, fromOwner)" i18n="@@night.sky.retry">Retry</button>
+        </div>
+      } @else {
+        <span class="nft-message" role="status" i18n="@@night.protocol.notIndexed">This NFT is not indexed in this collection.</span>
+      }
+    } @else {
+      <span role="status" i18n="@@night.protocol.lookup">Loading…</span>
+    }
+  }
+</details>

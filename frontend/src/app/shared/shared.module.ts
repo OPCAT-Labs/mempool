@@ -213,7 +213,6 @@ import { TokenIconComponent } from '@components/token-icon/token-icon.component'
     RewardStatsComponent,
     LoadingIndicatorComponent,
     IndexingProgressComponent,
-    SvgImagesComponent,
     ChangeComponent,
     SatsComponent,
     BtcComponent,
@@ -255,6 +254,7 @@ import { TokenIconComponent } from '@components/token-icon/token-icon.component'
     TokenIconComponent,
   ],
   imports: [
+    SvgImagesComponent,
     CommonModule,
     RouterModule,
     ReactiveFormsModule,

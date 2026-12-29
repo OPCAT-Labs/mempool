@@ -1,257 +1,618 @@
-<div class="container-xl">
-  <div class="title-block">
-    <h1 class="mb-0">
-      <ng-container *ngIf="!isLoading && token">
-        <app-token-icon [tokenId]="token.tokenId"
-                        [symbol]="token.symbol"
-                        [name]="token.name"
-                        [size]="32"
-                        className="token-icon"></app-token-icon>
-        {{ token.name }} <span class="token-symbol">({{ token.symbol }})</span>
-      </ng-container>
-      <ng-container *ngIf="isLoading">
-        Loading...
-      </ng-container>
-      <ng-container *ngIf="error">
-        Token Not Found
-      </ng-container>
-    </h1>
-  </div>
+<section class="container token-page">
+  <a class="back" [routerLink]="['/tokens' | relativeUrl]" i18n>‹ All CAT20 tokens</a>
 
-  <div *ngIf="error" class="error-message">
-    <div class="alert alert-danger">
-      Unable to load token information. Please check the token ID and try again.
+  @if (loading) {
+    <div role="status" class="panel message" i18n>Loading token…</div>
+  } @else if (issue === 'invalid') {
+    <div role="alert" class="panel message asset-invalid" i18n="@@assets.tokenInvalid">Enter a valid CAT20 token ID or script hash.</div>
+  } @else if (!token) {
+    <div [attr.role]="issue === 'missing' ? 'status' : 'alert'" class="panel message"
+      [class.asset-missing]="issue === 'missing'" [class.asset-failure]="issue === 'failure'">
+      @if (issue === 'missing') {
+        <img data-d17="lost" src="/resources/opcat/mascot/lost.svg" width="140" height="56" alt="">
+        <span i18n="@@assets.tokenMissing">This network has no indexed CAT20 token for this ID or script hash.</span>
+      } @else {
+        <span i18n="@@assets.tokenUnavailable">CAT20 token data is temporarily unavailable.</span>
+      }
+      <button class="btn btn-primary btn-sm" type="button" (click)="loadToken()" i18n>Try again</button>
     </div>
-  </div>
-
-  <div *ngIf="!isLoading && !error && token">
-    <!-- Overview, Deploy Info - Horizontal on desktop, vertical on mobile -->
-    <div class="row info-blocks">
-      <!-- Overview -->
-      <div class="col-12 col-md-6">
-        <div class="box">
-          <h2>Overview</h2>
-          <table class="table table-borderless table-striped">
-            <tbody>
-              <tr *ngIf="token.tokenId">
-                <td class="td-width-sm">Token ID</td>
-                <td>
-                  <span class="mr-2">{{ token.tokenId | slice:0:8 }}...{{ token.tokenId | slice:-8 }}</span>
-                  <app-clipboard [text]="token.tokenId"></app-clipboard>
-                </td>
-              </tr>
-              <tr>
-                <td class="td-width-sm">Total Supply</td>
-                <td>{{ getFormattedTotalSupply() }} {{ token.symbol }}</td>
-              </tr>
-              <tr>
-                <td class="td-width-sm">Holders</td>
-                <td>{{ totalHolders | number }}</td>
-              </tr>
-              <tr>
-                <td class="td-width-sm">Transactions</td>
-                <td>{{ totalTransfers | number }}</td>
-              </tr>
-            </tbody>
-          </table>
+  } @else {
+    <div class="identity">
+      <app-token-icon [tokenId]="iconId" [symbol]="token.symbol" [name]="token.name" [size]="44"></app-token-icon>
+      <h1><bdi>{{ token.name }}</bdi> <span><bdi>{{ token.symbol }}</bdi></span></h1>
+    </div>
+    @if (txSample.length) {
+      <app-token-fold [rows]="txSample" [token]="token" [seed]="fold$ | async"></app-token-fold>
+    }
+    <div class="panels">
+      <div class="panel">
+        <div class="overview-head">
+          <h2 i18n>Overview</h2>
+          <button type="button" class="base-toggle" [attr.aria-pressed]="baseUnits" (click)="baseUnits = !baseUnits" i18n="@@night.protocol.base">Base units</button>
         </div>
-      </div>
-
-      <!-- Deploy Info -->
-      <div class="col-12 col-md-6" *ngIf="token.genesisTxid || token.deployTxid || token.deployBlock || (token.metadata && getMetadataKeys().length > 0)">
-        <div class="box">
-          <h2>Deploy Info</h2>
-          <table class="table table-borderless table-striped">
-            <tbody>
-              <tr *ngIf="token.tokenScriptHash">
-                <td class="td-width-sm">Token Script Hash</td>
-                <td>
-                  <span class="mr-2">{{ token.tokenScriptHash | slice:0:8 }}...{{ token.tokenScriptHash | slice:-8 }}</span>
-                  <app-clipboard [text]="token.tokenScriptHash"></app-clipboard>
-                </td>
-              </tr>
-              <tr *ngIf="token.genesisTxid">
-                <td class="td-width-sm">Genesis Txid</td>
-                <td>
-                  <a [routerLink]="['/tx', token.genesisTxid]">
-                    {{ token.genesisTxid | slice:0:12 }}...
-                  </a>
-                </td>
-              </tr>
-              <tr *ngIf="token.deployTxid">
-                <td class="td-width-sm">Deploy Txid</td>
-                <td>
-                  <a [routerLink]="['/tx', token.deployTxid]">
-                    {{ token.deployTxid | slice:0:12 }}...
-                  </a>
-                </td>
-              </tr>
-              <tr *ngIf="token.deployBlock">
-                <td class="td-width-sm">Deploy Block</td>
-                <td>
-                  <a [routerLink]="['/block', token.deployBlock]">
-                    {{ token.deployBlock | number }}
-                  </a>
-                </td>
-              </tr>
-              <tr *ngIf="token.deployTime">
-                <td class="td-width-sm">Deploy Time</td>
-                <td>
-                  <app-time [time]="token.deployTime"></app-time>
-                </td>
-              </tr>
-              <tr *ngIf="token.metadata && getMetadataKeys().length > 0">
-                <td class="td-width-sm">Metadata</td>
-                <td>
-                  <a href="javascript:void(0)"
-                     class="metadata-link"
-                     [ngbPopover]="metadataContent"
-                     popoverTitle="Metadata"
-                     placement="bottom"
-                     triggers="click"
-                     container="body">
-                    View Details
-                  </a>
-
-                  <ng-template #metadataContent>
-                    <div class="metadata-popover">
-                      <table class="table table-sm table-borderless">
-                        <tbody>
-                          <tr *ngFor="let key of getMetadataKeys()">
-                            <td class="metadata-key">{{ formatMetadataKey(key) }}</td>
-                            <td class="metadata-value">{{ token.metadata[key] }}</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  </ng-template>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    <!-- Token Transfers/Holders Tabs -->
-    <div class="tabs-wrapper">
-      <button class="btn btn-sm tab-btn" [class.active]="activeTab === 'transactions'" (click)="setActiveTab('transactions')">
-        Transactions
-      </button>
-      <button class="btn btn-sm tab-btn" [class.active]="activeTab === 'holders'" (click)="setActiveTab('holders')">
-        Holders
-      </button>
-    </div>
-
-    <!-- Token Transactions -->
-    <div *ngIf="activeTab === 'transactions'">
-      <div class="title-tx">
-        <h2 class="text-left">
-          <ng-template [ngIf]="!transactions?.length">&nbsp;</ng-template>
-          <ng-template [ngIf]="transactions?.length === 1">{{ (transactions?.length | number) || '?' }} of {{ totalTransfers | number }} transaction</ng-template>
-          <ng-template [ngIf]="transactions?.length > 1">{{ (transactions?.length | number) || '?' }} of {{ totalTransfers | number }} transactions</ng-template>
-        </h2>
-      </div>
-
-      <app-transactions-list [transactions]="transactions" [showConfirmations]="true" (loadMore)="loadMoreTransactions()"></app-transactions-list>
-
-      <div class="text-center">
-        <ng-template [ngIf]="isLoadingTransactions">
-          <div class="header-bg box">
-            <div class="row" style="height: 107px;">
-              <div class="col-sm">
-                <span class="skeleton-loader"></span>
-              </div>
-              <div class="col-sm">
-                <span class="skeleton-loader"></span>
-              </div>
+        <dl>
+          <div>
+            <dt i18n>Token ID</dt>
+            <dd>
+              <a class="hash" [routerLink]="['/tx' | relativeUrl, token.tokenId.replace('_', ':')]" [title]="token.tokenId">{{ token.tokenId.slice(0, 8) }}…{{ token.tokenId.slice(-8) }}</a>
+              <app-clipboard [text]="token.tokenId"></app-clipboard>
+            </dd>
+          </div>
+          <div>
+            <dt i18n>Total supply</dt>
+            <dd class="supply-value">
+              @if (totalSupply != null) {
+                @if (baseUnits) {
+                  <span class="raw-value">{{rawSupply}}</span>
+                  <app-clipboard [text]="rawSupply"></app-clipboard>
+                } @else {
+                  {{ totalSupply }} <bdi>{{ token.symbol }}</bdi>
+                }
+              } @else { — }
+            </dd>
+          </div>
+          <div>
+            <dt i18n="@@night.protocol.minted">Total minted</dt>
+            <dd>
+              @if (minted != null) {
+                <span class="minted-value">
+                  @if (baseUnits) {
+                    <span class="raw-value">{{rawMinted}}</span>
+                    <app-clipboard [text]="rawMinted"></app-clipboard>
+                  } @else {
+                    {{ minted }} <bdi>{{ token.symbol }}</bdi>
+                  }
+                </span>
+              } @else { — }
+            </dd>
+          </div>
+          @if (supplyGap; as gap) {
+            <div class="mint-gap">
+              <dt><span i18n="@@wave.protocol.gap">Minted − supply</span> <a [routerLink]="['/block' | relativeUrl, supplyHeight]">#{{supplyHeight | number}}</a></dt>
+              <dd>{{baseUnits ? gap : formatAmount(gap)}} @if (!baseUnits) { <bdi>{{token.symbol}}</bdi> }</dd>
             </div>
+          }
+          <div><dt i18n>Decimals</dt><dd>{{ token.decimals ?? '—' }}</dd></div>
+          <div><dt i18n>Holders</dt><dd><button type="button" class="tab-jump" i18n-aria-label="@@polish17.token.hold" aria-label="View holders"
+            (click)="holderTab.click(); holderTab.focus(); tabs.scrollIntoView({block: 'center'})">{{ (totalHolders | number) ?? '—' }}</button></dd></div>
+          <div><dt i18n>Transactions</dt><dd><button type="button" class="tab-jump" i18n-aria-label="@@polish17.token.jump" aria-label="View transactions"
+            (click)="txTab.click(); txTab.focus(); tabs.scrollIntoView({block: 'center'})">{{ (totalTransactions | number) ?? '—' }}</button></dd></div>
+        </dl>
+        @if (rawSupply != null && rawMinted != null && supplyGap === null) {
+          @if (!validIndex(supplyHeight) || !validIndex(mintedHeight)) {
+            <div class="supply-status" role="status">
+              <span i18n="@@polish17.token.unknown">Missing index height. Difference unavailable.</span>
+              @if (validIndex(supplyHeight)) { <a [routerLink]="['/block' | relativeUrl, supplyHeight]"><span i18n>Total supply</span> #{{supplyHeight | number}}</a> }
+              @if (validIndex(mintedHeight)) { <a [routerLink]="['/block' | relativeUrl, mintedHeight]"><span i18n="@@night.protocol.minted">Total minted</span> #{{mintedHeight | number}}</a> }
+            </div>
+          } @else if (supplyHeight !== mintedHeight) {
+            <div class="supply-status" role="status">
+              <span i18n="@@polish14.asset.shift">Different index heights. Difference unavailable.</span>
+              <a [routerLink]="['/block' | relativeUrl, supplyHeight]"><span i18n>Total supply</span> #{{supplyHeight | number}}</a>
+              <a [routerLink]="['/block' | relativeUrl, mintedHeight]"><span i18n="@@night.protocol.minted">Total minted</span> #{{mintedHeight | number}}</a>
+            </div>
+          } @else {
+            <div class="supply-status conflict" role="status">
+              <span i18n="@@polish14.asset.inconsistent">Indexed supply exceeds minted units at the same height.</span>
+              <a [routerLink]="['/block' | relativeUrl, supplyHeight]">#{{supplyHeight | number}}</a>
+            </div>
+          }
+          <button type="button" class="retry amount-check" (click)="refreshAmounts()"><span i18n="@@polish17.token.sync">Recheck amounts</span></button>
+        }
+        @if (failedStats.size) {
+          <div class="stats-failure" role="alert">
+            <span i18n="@@cat20.statsFailure">Some token statistics are unavailable.</span>
+            <button type="button" class="retry" (click)="retryStats.next()" i18n="@@night.sky.retry">Retry</button>
           </div>
-        </ng-template>
+        }
+        <details class="unit-tool">
+          <summary i18n="@@wave.protocol.convert">Convert token units</summary>
+          <label>
+            @if (fromRaw) { <span i18n="@@night.protocol.base">Base units</span> } @else { <bdi>{{token.symbol}}</bdi> }
+            <input type="text" [attr.inputmode]="fromRaw || !token.decimals ? 'numeric' : 'decimal'"
+                   [attr.aria-invalid]="amountText.trim() && converted === null ? 'true' : null" maxlength="512" [value]="amountText" (input)="amountText = $any($event.target).value">
+          </label>
+          <button type="button" class="base-toggle reverse" [disabled]="!!amountText.trim() && converted === null" (click)="reverse()" i18n="@@wave.protocol.reverse">Reverse</button>
+          @if (converted; as value) {
+            <div><output>{{value}}</output><app-clipboard [text]="value.split(',').join('')"></app-clipboard> @if (fromRaw) { <bdi>{{token.symbol}}</bdi> } @else { <span i18n="@@night.protocol.base">Base units</span> }</div>
+          } @else if (amountText.trim()) {
+            <p role="alert" i18n="@@wave.protocol.precision">Check the number and decimal places.</p>
+          }
+        </details>
+      </div>
 
-        <ng-template [ngIf]="!isLoadingTransactions && transactions.length === 0">
-          <div class="header-bg box" style="padding: 40px; text-align: center; color: var(--transparent-fg);">
-            <p>No transactions found for this token</p>
+      <div class="panel">
+        <h2 i18n>Deployment</h2>
+        <dl>
+          <ng-template #hashLink let-hash let-path="path">
+            <dd>
+              <a class="hash" [routerLink]="[path | relativeUrl, hash]" [title]="hash">{{ hash.slice(0, 8) }}…{{ hash.slice(-8) }}</a>
+              <app-clipboard [text]="hash"></app-clipboard>
+            </dd>
+          </ng-template>
+          @if (token.tokenScriptHash) {
+            <div>
+              <dt i18n>Token contract</dt>
+              <ng-container *ngTemplateOutlet="hashLink; context: { $implicit: token.tokenScriptHash, path: '/address' }"></ng-container>
+            </div>
+          }
+          @if (token.minterScriptHash) {
+            <div>
+              <dt i18n>Minter contract</dt>
+              <ng-container *ngTemplateOutlet="hashLink; context: { $implicit: token.minterScriptHash, path: '/address' }"></ng-container>
+            </div>
+          }
+          @if (token.genesisTxid && token.genesisTxid !== token.deployTxid) {
+            <div>
+              <dt i18n>Genesis tx</dt>
+              <ng-container *ngTemplateOutlet="hashLink; context: { $implicit: token.genesisTxid, path: '/tx' }"></ng-container>
+            </div>
+          }
+          @if (token.deployTxid) {
+            <div>
+              <dt i18n>Deployment tx</dt>
+              <ng-container *ngTemplateOutlet="hashLink; context: { $implicit: token.deployTxid, path: '/tx' }"></ng-container>
+            </div>
+          }
+          <div>
+            <dt i18n>Deployed</dt>
+            <dd>
+              @if (validIndex(token.deployHeight)) {
+                <a [routerLink]="['/block' | relativeUrl, token.deployHeight]">#{{ token.deployHeight | number }}</a>
+              } @else { — }
+            </dd>
           </div>
-        </ng-template>
+          <div>
+            <dt i18n>First mint</dt>
+            <dd>
+              @if (validIndex(token.firstMintHeight)) {
+                <a [routerLink]="['/block' | relativeUrl, token.firstMintHeight]">#{{ token.firstMintHeight | number }}</a>
+              } @else { — }
+            </dd>
+          </div>
+        </dl>
+        @if (token.metadata) {
+          <details>
+            <summary i18n>Metadata</summary>
+            <pre>{{ token.metadata | json }}</pre>
+          </details>
+        }
       </div>
     </div>
 
-    <!-- Token Holders -->
-    <div *ngIf="activeTab === 'holders'">
-      <div class="title-tx">
-        <h2 class="text-left">
-          <ng-template [ngIf]="!holders?.length">&nbsp;</ng-template>
-          <ng-template [ngIf]="holders?.length === 1">{{ (holders?.length | number) || '?' }} of {{ totalHolders | number }} holder</ng-template>
-          <ng-template [ngIf]="holders?.length > 1">{{ (holders?.length | number) || '?' }} of {{ totalHolders | number }} holders</ng-template>
-        </h2>
+    <div #tabs class="tabs">
+      <button #txTab type="button" [attr.aria-pressed]="activeTab === 'transactions'" (click)="clearOwner(); activeTab = 'transactions'" i18n>Transactions</button>
+      <button #holderTab type="button" [attr.aria-pressed]="activeTab === 'holders'" (click)="showHolders()" i18n>Holders</button>
+      @if (activeTab === 'transactions' && totalTransactions != null) {
+        <span i18n>{{ transactions.length | number }} of {{ totalTransactions | number }}</span>
+      }
+      @if (activeTab === 'holders' && totalHolders != null) {
+        <span i18n>{{ holders.length | number }} of {{ totalHolders | number }}</span>
+      }
+    </div>
+    @if (activeTab === 'transactions') {
+      @if (repeatedTxs) {
+        <div class="tx-index-note" role="status">
+          @if (!moreTxs && transactions.length < totalTransactions) {
+            <span i18n="@@cat20.indexShort">The index reports {{ totalTransactions | number }} transactions but returned only {{ transactions.length | number }} distinct IDs.</span>
+          } @else {
+            <span i18n="@@cat20.distinct">Repeated transaction IDs are shown only once.</span>
+          }
+        </div>
+      }
+      @if (transactions.length) {
+        @if (txSample[selectedTx]; as current) {
+          <section class="batch-plot">
+            <div>
+              <span i18n="@@wave.protocol.recentTx">Recent indexed transactions</span> · {{txSample.length}}
+              <button type="button" class="base-toggle batch-mode" [attr.aria-pressed]="feeMode" (click)="feeMode = !feeMode">
+                @if (feeMode) { <span i18n="@@wave.protocol.bySize">Plot size</span> }
+                @else { <span i18n="@@wave.protocol.byFee">Plot fees</span> }
+              </button>
+            </div>
+            <div class="batch-bars">
+              @for (tx of txSample; track $index) {
+                <button type="button" [attr.aria-pressed]="selectedTx === $index" [title]="tx.txid" (click)="selectSample($index)">
+                  <i [style.height.%]="100 * (feeMode ? tx.fee : tx.size) / sampleMax"></i>
+                  <span>{{(feeMode ? tx.fee : tx.size) | number}} {{feeMode ? 'sat' : 'B'}}</span>
+                </button>
+              }
+            </div>
+            <div class="batch-focus">
+              <a [routerLink]="['/tx' | relativeUrl, current.txid]">{{current.txid.slice(0,8)}}…{{current.txid.slice(-6)}}</a>
+              <span>{{current.size | number}} B</span><span>{{current.fee | number}} sat</span>
+              <span>{{current.fee / current.size | number:'1.3-6'}} sat/B</span>
+              <span><span i18n="@@wave.protocol.io">Inputs → outputs</span> · {{current.vin.length}} → {{current.vout.length}}</span>
+            </div>
+            <details class="token-flows" #flowPane (toggle)="showFlow = flowPane.open">
+              <summary i18n="@@wave.protocol.breakdown">Decoded token amounts · includes change</summary>
+              @if (showFlow) {
+                @if (edges.length) {
+                  <section class="tx-weave">
+                    <header>
+                      <strong i18n="@@orbit.protocol.spend">Linked token outputs in sample</strong> · {{edges.length}}
+                      <small i18n="@@orbit.protocol.spendDir">Origin → spend</small>
+                      <small class="spend" i18n="@@orbit.protocol.inputSide">Inputs</small>
+                      <small class="origin" i18n="@@orbit.protocol.outputSide">Outputs</small>
+                    </header>
+                    <div class="weave-canvas" dir="ltr">
+                      <svg [attr.viewBox]="'0 0 '+(100*txSample.length)+' 116'" preserveAspectRatio="none" aria-hidden="true">
+                        @for (edge of edges; track $index) {
+                          <g class="weave-link" [attr.data-path]="edge.source+':'+edge.output+'>'+edge.target+':'+edge.input"
+                              [class.spend]="edge.target===selectedTx" [class.origin]="edge.source===selectedTx"
+                              [class.current]="edge.source===selectedTx || edge.target===selectedTx">
+                            <path [attr.d]="edge.curve" fill="none" vector-effect="non-scaling-stroke"></path>
+                            <circle [attr.cx]="50+100*edge.source" cy="106" r="4"></circle>
+                            <path [attr.transform]="'translate('+(50+100*edge.target)+' 106)'" d="M-6 -7L0 3 6 -7Z"></path>
+                          </g>
+                        }
+                      </svg>
+                      <footer>
+                        @for(tx of txSample;track $index) {
+                          <button type="button" class="weave-node" [class.current]="$index===selectedTx" [title]="tx.txid"
+                            [attr.aria-pressed]="$index===selectedTx" (click)="selectSample($index)">{{tx.txid.slice(0,5)}}</button>
+                        }
+                      </footer>
+                    </div>
+                  </section>
+                }
+                @for (side of flows; track $index) {
+                  <div>
+                    @if ($index === 0) { <span i18n="@@wave.protocol.inputs">Inputs</span> }
+                    @else { <span i18n="@@wave.protocol.outputs">Outputs</span> }
+                    @if (side) {
+                      · {{side.segments.length}} · <b>{{side.sum}} {{token.symbol}}</b>
+                      <div>@for (width of side.segments; track $index) { <i [style.width.%]="width"></i> }</div>
+                    } @else { — }
+                  </div>
+                }
+                @if (ownerNet; as net) {
+                  @if (net.length) {
+                    <section class="owner-net">
+                      <header>
+                        @if (netSample) {
+                          <strong><span i18n="@@orbit.protocol.sampleNet">Decoded net changes · sample</span> ({{txSample.length}})</strong>
+                        } @else {
+                          <strong i18n="@@orbit.protocol.net">Decoded net changes · this transaction</strong>
+                        }
+                        <bdi>{{token.symbol}}</bdi>
+                        @if (txSample.length>1) {
+                          @if (netSample) {
+                            <button type="button" class="net-save" (click)="saveLedger()" i18n="@@orbit.protocol.saveLedger">Save decoded sample · JSON</button>
+                          }
+                          <button type="button" class="net-scope" [attr.aria-pressed]="netSample" (click)="netSample=!netSample;flowOwner=null">
+                            @if(netSample) { <span i18n="@@orbit.protocol.oneTx">This transaction</span> }
+                            @else { <span i18n="@@orbit.protocol.allTx">Combine sample</span> }
+                          </button>
+                        }
+                      </header>
+                      @for (row of net; track row.owner) {
+                        <section class="net-line" [class.debit]="row.raw < 0">
+                          @if (row.owner | catOwnerAddress; as owner) {
+                            <a [routerLink]="['/address' | relativeUrl,owner]" [title]="owner">{{owner.slice(0,7)}}…{{owner.slice(-5)}}</a>
+                          }
+                          @if (netSample) {
+                            <span class="net-meter combined" aria-hidden="true"><em [style.width.%]="row.width"></em></span>
+                          } @else {
+                          <button class="net-select" type="button" [attr.aria-pressed]="flowOwner===row.owner"
+                              (click)="flowOwner=flowOwner===row.owner ? null : row.owner">
+                            <span class="net-meter" aria-hidden="true"><em [style.width.%]="row.width"></em></span>
+                            <span><span i18n="@@orbit.protocol.legCount">Entries</span> · {{row.count}}</span>
+                          </button>
+                          }
+                          <span class="net-value" dir="ltr">{{row.amount}}</span>
+                        </section>
+                      }
+                    </section>
+                    @if (netSample) {
+                      <span class="entries-title" i18n="@@orbit.protocol.currentEntries">Entries for selected transaction</span>
+                    }
+                  }
+                }
+                @for (leg of visibleLegs; track $index) {
+                  <p class="decoded-leg" [class.tracked]="tracked===(leg.input ? 'in-' : 'out-')+leg.index" [attr.data-side]="leg.input ? 'in' : 'out'">
+                    <a class="leg-trace" [routerLink]="['/tx' | relativeUrl, current.txid]" fragment="flow"
+                      [queryParams]="{showFlow: true, trace: (leg.input ? 'vin-' : 'vout-') + leg.index}">{{leg.input ? 'vin' : 'vout'}}:{{leg.index}}</a>
+                    @if (leg.owner | catOwnerAddress; as owner) {
+                      <a class="leg-holder" [routerLink]="['/address' | relativeUrl, owner]" [title]="owner">{{owner.slice(0,7)}}…{{owner.slice(-5)}}</a>
+                    }
+                    @if (hopFor(leg); as edge) {
+                      <button type="button" class="hop" (click)="follow(edge, leg.input)"
+                        [title]="txSample[leg.input ? edge.source : edge.target].txid" dir="ltr">
+                        {{leg.input ? '←' : '→'}} {{txSample[leg.input ? edge.source : edge.target].txid.slice(0,5)}}
+                        {{leg.input ? 'vout:' + edge.output : 'vin:' + edge.input}}
+                      </button>
+                    }
+                    <span class="leg-amount">{{formatAmount(leg.amount)}}</span> <bdi>{{token.symbol}}</bdi>
+                  </p>
+                }
+              }
+            </details>
+          </section>
+        }
+        <app-transactions-list [transactions]="transactions" [showConfirmations]="true" [rowLimit]="4" (loadMore)="!txError && loadTransactions()"></app-transactions-list>
+      }
+      @if (loadingTxs) {
+        <div class="message" role="status" i18n>Loading transactions…</div>
+      } @else if (txError) {
+        <div class="message" role="alert">
+          <span i18n>Couldn’t load transactions.</span>
+          <button class="retry" type="button" (click)="loadTransactions()" i18n>Try again</button>
+        </div>
+      } @else if (!transactions.length) {
+        <div class="message" i18n>No transactions indexed yet.</div>
+      } @else if (moreTxs) {
+        <button class="btn btn-primary more" type="button" (click)="loadTransactions()" i18n>Load more transactions</button>
+      }
+    } @else {
+      <div class="owner-check">
+        <form class="owner-form" (submit)="$event.preventDefault(); checkBalance(ownerInput.value)">
+          <input #ownerInput type="search" maxlength="96" required (input)="clearOwner()"
+            placeholder="Address or contract hash" aria-label="Address or contract hash"
+            i18n-placeholder="@@night.protocol.owner" i18n-aria-label="@@night.protocol.owner">
+          <button type="submit" class="btn btn-primary" i18n="@@night.protocol.balance">Check balance</button>
+        </form>
+        @if (invalidOwner) {
+          <span class="invalid-owner" role="alert" i18n="@@collection.ownerNetwork">Enter an address for this network or a 64-character script hash.</span>
+        }
+        @if (balance$) {
+          @if (balance$ | async; as match) {
+            @if (match.amount != null) {
+              <div class="owner-balance">
+                <a [routerLink]="['/address' | relativeUrl, match.owner]">{{match.owner}}</a>
+                <span><span i18n="@@night.protocol.confirmed">Confirmed</span> · <b>{{baseUnits ? match.raw : match.amount}}
+                  @if (!baseUnits) { <bdi>{{token.symbol}}</bdi> }
+                </b></span>
+                @if (validIndex(match.tip)) {
+                  <a [routerLink]="['/block' | relativeUrl, match.tip]">#{{match.tip | number}}</a>
+                }
+                @if (findRank(match.owner); as rank) {
+                  <span class="rank-match" role="status">
+                    #{{rank.rank}} ·
+                    @if (!validIndex(holderHeight) || holderHeight !== match.tip) {
+                      <span i18n="@@polish17.token.holderLater">Balances require the same index height for comparison.</span>
+                    } @else if (rank.balance === match.raw || formatAmount(rank.balance) === match.amount) {
+                      <span i18n="@@polish17.token.holderAgreement">Matches this rank at the same height</span>
+                    } @else {
+                      <span class="tip-lag"><span i18n="@@polish17.token.holderConflict">Different balance at the same height</span> · {{baseUnits ? rank.balance : formatAmount(rank.balance)}}</span>
+                    }
+                  </span>
+                }
+                <button type="button" class="base-toggle wallet-unit" [attr.aria-pressed]="baseUnits" (click)="baseUnits = !baseUnits" i18n="@@night.protocol.base">Base units</button>
+                <button type="button" class="base-toggle inspect-utxos" (click)="inspectOutputs(match.owner)" [attr.aria-expanded]="!!outputs$" i18n="@@assets600.checkUtxos">Inspect UTXOs</button>
+                @if (outputs$) {
+                  <button type="button" class="base-toggle reread-pair" (click)="checkBalance(match.owner); inspectOutputs(match.owner)"
+                    i18n="@@assets600.reread">Refresh balance and UTXOs</button>
+                }
+              </div>
+              @if (outputs$) {
+                @if (outputs$ | async; as outputs) {
+                  @if (outputs.duplicate) {
+                    <span class="output-repeat tip-lag" role="alert" i18n="@@assets600.duplicate">Duplicate output. This batch was skipped.</span>
+                  }
+                  @if (outputs.mismatch) {
+                    <span role="alert" class="output-mismatch tip-lag" i18n="@@assets600.scriptMismatch">Could not match these outputs to the token contract and holder.</span>
+                  } @else if (outputs.shifted) {
+                    <div class="output-shift tip-lag" role="alert">
+                      <span i18n="@@assets600.shift">The next batch has a different or missing index height. Earlier outputs are unchanged.</span>
+                      @if (validIndex(outputs.nextTip)) { <a [routerLink]="['/block' | relativeUrl, outputs.nextTip]">#{{outputs.nextTip | number}}</a> }
+                    </div>
+                  }
+                  @if (outputs.rows) {
+                    <div class="owner-outputs">
+                      <div class="asset-readings">
+                        <span class="asset-disambiguation" [title]="token.tokenId">CAT20 · {{token.tokenId.slice(0,8)}}…{{token.tokenId.slice(-8)}}</span>
+                        <app-clipboard [text]="token.tokenId"></app-clipboard>
+                        <span>{{outputs.rows.length}} UTXO</span>
+                        <button type="button" class="base-toggle snapshot-json" (click)="saveOutputs(match.owner, match.raw, match.tip, outputs)"
+                          i18n="@@assets600.outputsJson">Index JSON</button>
+                        @if (validIndex(outputs.tip)) {
+                          <a class="index-link" [routerLink]="['/block' | relativeUrl, outputs.tip]">
+                            <span i18n="@@night.protocol.asOf">Indexed at</span> #{{ outputs.tip | number }}
+                          </a>
+                        }
+                      </div>
+                      @if (sampleSum(outputs.rows, match.raw); as sum) {
+                        <div class="sample-amount">
+                          <span i18n="@@pulse.protocol.partial">Listed outputs only</span> · {{sum.tokens}} @if (!baseUnits) { <bdi>{{token.symbol}}</bdi> } · <span i18n="@@assets600.carrier">Carrier</span> {{sum.sats}} sat
+                        </div>
+                        @if (!validIndex(outputs.tip) || outputs.tip !== match.tip) {
+                          <div class="tip-lag" i18n="@@pulse.protocol.heightMismatch">Index heights differ or are missing. Compare amounts at the same height.</div>
+                        } @else {
+                          <div class="wallet-gap" [class.tip-lag]="sum.excess">
+                            @if (sum.equal) { <span i18n="@@assets600.equal">Listed amount matches the balance</span> }
+                            @else {
+                              @if (sum.excess) { <span i18n="@@assets600.excess">Listed amount exceeds the balance by</span> }
+                              @else { <span i18n="@@assets600.missing">Balance outside this list</span> }
+                              · {{sum.gap}} @if (!baseUnits) { <bdi>{{token.symbol}}</bdi> }
+                            }
+                          </div>
+                        }
+                      }
+                      @for (row of outputs.rows; track $index) {
+                        <div class="owner-output">
+                          <a [routerLink]="['/tx' | relativeUrl, row.txId + ':' + row.outputIndex]" [title]="row.txId">{{row.txId.slice(0,8)}}…{{row.txId.slice(-6)}}:{{row.outputIndex}}</a>
+                          <b>{{baseUnits ? row.state.amount : formatAmount(row.state.amount)}} @if (!baseUnits) { <bdi>{{token.symbol}}</bdi> }</b>
+                          <span>{{row.satoshis | number}} sat</span>
+                          <button type="button" class="base-toggle output-details" [attr.aria-expanded]="openOutput === row"
+                            (click)="openOutput = openOutput === row ? null : row" i18n="@@assets600.verify">Verify</button>
+                        </div>
+                        @if (openOutput === row) {
+                          <div class="output-proof">
+                            <app-output-spend [txid]="row.txId" [output]="row.outputIndex"></app-output-spend>
+                            <a [routerLink]="['/tx' | relativeUrl, row.txId]" [queryParams]="{showFlow:true, trace:'vout-' + row.outputIndex}" fragment="flow">
+                              <span i18n="@@pulse.protocol.trace">Trace output</span> · vout:{{row.outputIndex}} ↗
+                            </a>
+                            @if (row.state.address | catOwnerAddress; as address) {
+                              <div><span i18n="@@night.protocol.nftOwner">Holder</span>
+                                <a class="record-owner" [routerLink]="['/address' | relativeUrl, address]">{{address}}</a>
+                              </div>
+                            }
+                            <div><span i18n="@@assets600.contract">Token script ID</span> <code>{{row.script}}</code></div>
+                            <div>CAT20 ID <code>{{token.tokenId}}</code></div>
+                          </div>
+                        }
+                      } @empty { <span i18n="@@night.protocol.noUtxos">No indexed UTXOs.</span> }
+                      @if (outputs.more) {
+                        <button type="button" class="base-toggle more-outputs" [disabled]="outputs.loading"
+                          (click)="inspectOutputs(match.owner, outputs)">
+                          @if (outputs.loading) { <span i18n="@@night.protocol.lookup">Loading…</span> }
+                          @else if (outputs.failed) { <span i18n="@@night.sky.retry">Retry</span> }
+                          @else { <span i18n="@@assets600.loadMore">Load next 5</span> }
+                        </button>
+                        @if (outputs.failed) {
+                          <span class="batch-failure tip-lag" role="alert" i18n="@@assets600.failMore">Additional outputs unavailable. Earlier rows are unchanged.</span>
+                        }
+                      }
+                    </div>
+                  } @else if (!outputs.duplicate && !outputs.mismatch) {
+                    <span role="alert" i18n="@@night.protocol.unavailable">Index data unavailable.</span>
+                    <button type="button" class="retry retry-outputs" (click)="retryOutputs(match.owner)" i18n="@@night.sky.retry">Retry</button>
+                  }
+                } @else { <span role="status" i18n="@@night.protocol.lookup">Loading…</span> }
+              }
+            } @else {
+              <div role="alert" class="stats-failure">
+                <span i18n="@@night.protocol.unavailable">Index data unavailable.</span>
+                <button type="button" class="retry" (click)="checkBalance(match.owner)" i18n="@@night.sky.retry">Retry</button>
+              </div>
+            }
+          } @else { <span role="status" i18n="@@night.protocol.lookup">Loading…</span> }
+        }
       </div>
-
-      <div class="box">
-        <div class="table-responsive">
-          <table class="table table-hover" *ngIf="holders.length > 0">
+      @if (holders.length) {
+        <section class="concentration" [class.searching]="!!holderQuery.trim()">
+          <header>
+            <span><span i18n="@@polish17.token.rankHeight">Holder index</span>
+              @if (validIndex(holderHeight)) {
+                <a class="holder-tip" [routerLink]="['/block' | relativeUrl, holderHeight]">#{{holderHeight}}</a>
+              } @else { <span i18n="@@polish17.token.noHeight">Unknown height</span> }
+            </span>
+            <button type="button" class="base-toggle rank-unit" [attr.aria-pressed]="baseUnits" (click)="baseUnits = !baseUnits" i18n="@@night.protocol.base">Base units</button>
+          </header>
+          <div class="rank-search">
+            <input type="search" maxlength="96" [value]="holderQuery" (input)="filterHolders($any($event.target).value)"
+              (keydown.escape)="filterHolders(''); $event.stopPropagation()" autocomplete="off" spellcheck="false"
+              placeholder="Address, hash or #2–5, #8" i18n-placeholder="@@polish37.token.placeholder"
+              aria-label="Find in loaded holders" i18n-aria-label="@@polish17.token.filter"
+              [attr.aria-invalid]="distribution.invalid ? 'true' : null">
+            @if (holderQuery) {
+              <button type="button" class="base-toggle reset-filter" (click)="filterHolders('')"
+                i18n-aria-label="@@polish17.token.reset" aria-label="Clear search">×</button>
+            }
+          </div>
+          @if (!holderQuery.trim()) {
+            <div class="rank-options">
+              <button type="button" class="base-toggle rank-all" [attr.aria-pressed]="firstRank === 1 && range >= holders.length"
+                (click)="summarizeLeaders(holders.length, 1, false)"><span i18n="@@polish17.token.loaded">All loaded</span> · {{holders.length}}</button>
+              @if (holders.length > 10) {
+                <button type="button" class="base-toggle rank-top" (click)="summarizeLeaders(10, 1)"
+                  [attr.aria-pressed]="firstRank === 1 && range === 10">#1–10</button>
+              }
+              <button type="button" class="base-toggle rank-only" [attr.aria-pressed]="onlyRanks"
+                (click)="summarizeLeaders(range, firstRank, !onlyRanks)"><span i18n="@@polish17.token.ranked">Only selected ranks</span></button>
+            </div>
+            <div class="rank-controls">
+              <span><span i18n="@@pulse.protocol.range">Ranks</span> {{firstRank}}–{{firstRank + distribution.selected.length - 1}}</span>
+              <input type="range" class="rank-start" min="1" [max]="firstRank + distribution.selected.length - 1" [value]="firstRank"
+                (input)="summarizeLeaders(range, $any($event.target).valueAsNumber)"
+                aria-label="First rank" i18n-aria-label="@@pulse.protocol.firstRank">
+              <input type="range" class="rank-range" [min]="firstRank" [max]="holders.length" [value]="firstRank + distribution.selected.length - 1"
+                (input)="summarizeLeaders($any($event.target).valueAsNumber)" aria-label="Last rank" i18n-aria-label="@@pulse.protocol.lastRank">
+            </div>
+          }
+          <div class="rank-results" role="status">
+            @if (distribution.invalid) {
+              <span class="tip-lag"><span i18n="@@polish17.token.badRange">Use a range within loaded ranks</span> · 1–{{holders.length}}</span>
+            } @else if (!distribution.selected.length) {
+              <span i18n="@@polish17.token.noMatch">No match in loaded ranks.</span>
+            } @else {
+              @if (distribution.repeated) {
+                <small class="rank-dedup"><span i18n="@@polish37.token.duplicates">Duplicate ranks excluded</span> · {{distribution.repeated}}</small>
+              }
+              <div class="balance-line">
+                <span><span i18n="@@pulse.protocol.ranked">Selected balances</span> · {{distribution.selected.length}} / {{holders.length}}</span>
+                @if (distribution.share != null) {
+                  <b>@if (distribution.share > 0 && distribution.share < 0.0001) { &lt;0.0001% } @else { {{distribution.share | number:'1.2-4'}}% }</b>
+                }
+              </div>
+              <div class="balance-line">
+                <span class="leader-amount">
+                  @if (baseUnits) { {{distribution.raw}} <span i18n="@@night.protocol.base">Base units</span> }
+                  @else { {{formatAmount(distribution.raw)}} <bdi>{{token.symbol}}</bdi> }
+                </span>
+                <button type="button" class="base-toggle save-holders" (click)="saveHolders()"><span i18n="@@polish17.token.save">Save selection</span> ↓ JSON</button>
+              </div>
+              @if (distribution.share != null) {
+                <div class="share-strip" aria-hidden="true">
+                  @for (row of distribution.selected; track row.rank) {
+                    <span [style.width.%]="row.percentage"></span>
+                  }
+                </div>
+              } @else if (distribution.missing) { <span i18n="@@polish17.token.shareMissing">Some shares are unavailable. Balances are still included.</span> }
+              @else { <span class="tip-lag"><span i18n="@@polish17.token.shareExcess">Reported shares add up to over 100%.</span></span> }
+            }
+          </div>
+        </section>
+      }
+      @if (holders.length || baseline || (!loadingHolders && !holderError && totalHolders === 0)) {
+        <app-holder-watch [token]="token" [rows]="holders" [height]="holderHeight" [total]="totalHolders"
+          [selected]="distribution.selected" [(baseline)]="baseline" [raw]="baseUnits"
+          [busy]="loadingHolders" [stale]="holderShift" [error]="holderError"
+          (reload)="loadHolders($event)" (save)="saveChanges($event)"
+          (inspect)="ownerInput.value = $event; checkBalance($event); ownerInput.scrollIntoView({block: 'center'})">
+        </app-holder-watch>
+      }
+      @if (holders.length) {
+        <div class="panel holders">
+          <table>
             <thead>
               <tr>
-                <th>Rank</th>
-                <th>Address</th>
-                <th class="text-right">Balance</th>
-                <th class="text-right">Percentage</th>
+                <th scope="col" i18n>Rank</th>
+                <th scope="col" i18n>Holder</th>
+                <th scope="col" i18n>Balance</th>
+                <th scope="col" i18n>Share</th>
               </tr>
             </thead>
             <tbody>
-              <tr *ngFor="let holder of holders; let i = index">
-                <td>{{ i + 1 }}</td>
-                <td>
-                  <a [routerLink]="['/address', holder.address]">
-                    {{ holder.address | catOwnerAddress }}
-                  </a>
-                </td>
-                <td class="text-right">{{ formatHolderBalance(holder.balance) }} {{ token.symbol }}</td>
-                <td class="text-right">{{ holder.percentage | number:'1.2-2' }}%</td>
-              </tr>
+              @for (holder of distribution.visible; track holder.address) {
+                <tr [class.in-range]="holderQuery.trim() || (holder.rank >= firstRank && holder.rank <= range)">
+                  <td>{{ holder.rank ?? $index + 1 }}</td>
+                  <td>
+                    @if (holder.address; as owner) {
+                      <a class="hash" [routerLink]="['/address' | relativeUrl, owner]" [title]="owner" [attr.aria-label]="owner">{{ owner.slice(0, 9) }}…{{ owner.slice(-8) }}</a>
+                      <app-clipboard [text]="owner"></app-clipboard>
+                      <button type="button" class="base-toggle inspect-holder" i18n="@@wave.protocol.inspectHolder"
+                        (click)="ownerInput.value = owner; checkBalance(owner); ownerInput.scrollIntoView({block: 'center'})">Inspect</button>
+                    }
+                  </td>
+                  <td>{{ baseUnits ? holder.balance : formatAmount(holder.balance) }} @if (!baseUnits) { <bdi>{{ token.symbol }}</bdi> }</td>
+                  <td>@if (holder.percentage > 0 && holder.percentage < 0.0001) { &lt;0.0001% } @else if (holder.percentage != null) { {{ holder.percentage | number:'1.2-4' }}% } @else { — }</td>
+                </tr>
+              }
             </tbody>
           </table>
         </div>
-
-        <div class="text-center" *ngIf="!fullyHoldersLoaded && holders.length > 0">
-          <button
-            class="btn btn-sm btn-primary load-more-btn"
-            (click)="loadMoreHolders()"
-            [disabled]="isLoadingHolders">
-            <span *ngIf="!isLoadingHolders">Load More</span>
-            <span *ngIf="isLoadingHolders">
-              <i class="fas fa-spinner fa-spin"></i> Loading...
-            </span>
-          </button>
+      }
+      @if (loadingHolders) {
+        <div class="message" role="status" i18n>Loading holders…</div>
+      } @else if (holderError) {
+        <div class="message" role="alert">
+          <span i18n>Couldn’t load holders.</span>
+          <button class="retry" type="button" (click)="loadHolders(holderShift || refreshFailed)" i18n>Try again</button>
         </div>
-      </div>
-
-      <div class="text-center">
-        <ng-template [ngIf]="isLoadingHolders && holders.length === 0">
-          <div class="header-bg box">
-            <div class="row" style="height: 107px;">
-              <div class="col-sm">
-                <span class="skeleton-loader"></span>
-              </div>
-              <div class="col-sm">
-                <span class="skeleton-loader"></span>
-              </div>
-            </div>
-          </div>
-        </ng-template>
-
-        <ng-template [ngIf]="!isLoadingHolders && holders.length === 0">
-          <div class="header-bg box" style="padding: 40px; text-align: center; color: var(--transparent-fg);">
-            <p>No holders found for this token</p>
-          </div>
-        </ng-template>
-      </div>
-    </div>
-  </div>
-
-  <div *ngIf="isLoading" class="text-center">
-    <div class="spinner-border text-primary" role="status">
-      <span class="sr-only">Loading...</span>
-    </div>
-  </div>
-</div>
+      } @else if (holderShift) {
+        <div class="message rank-shift" role="alert">
+          <span i18n="@@polish17.token.shifted">The index height or count changed, or the height is missing. Earlier ranks are unchanged.</span>
+          <button type="button" class="retry" (click)="loadHolders(true)"><span i18n="@@polish17.token.reload">Reload from rank 1</span></button>
+        </div>
+      } @else if (!holders.length) {
+        <div class="message" i18n>No holders indexed yet.</div>
+      } @else if (holders.length < totalHolders) {
+        <button class="btn btn-primary more" type="button" (click)="loadHolders()">
+          <span i18n>Load more holders</span> · <span i18n="@@polish17.token.remaining">Remaining</span> {{(totalHolders - holders.length) | number}}
+        </button>
+      }
+    }
+  }
+</section>

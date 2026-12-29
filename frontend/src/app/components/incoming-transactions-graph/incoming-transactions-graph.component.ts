@@ -1,13 +1,13 @@
-import { Component, Input, Inject, LOCALE_ID, ChangeDetectionStrategy, OnInit, OnDestroy } from '@angular/core';
-import { EChartsOption } from '@app/graphs/echarts';
-import { OnChanges } from '@angular/core';
+import { SampleGuide } from '../graphs/sample-guide';
+import { SimpleChanges, ViewChild, ElementRef, Component, Input, Inject, LOCALE_ID, ChangeDetectionStrategy, OnChanges } from '@angular/core';
+import { echarts, EChartsOption, LineSeriesOption } from '@app/graphs/echarts';
 import { StorageService } from '@app/services/storage.service';
-import { download, formatterXAxis, formatterXAxisLabel } from '@app/shared/graphs.utils';
+import { download, formatterXAxis } from '@app/shared/graphs.utils';
 import { formatNumber } from '@angular/common';
 import { StateService } from '@app/services/state.service';
-import { Subscription } from 'rxjs';
+import { movingAverage } from '@app/shared/mempool-series';
 
-const OUTLIERS_MEDIAN_MULTIPLIER = 4;
+import { averageWidth, preservePageWheel, rangeCaption } from '../graphs/graph-series';
 
 @Component({
   selector: 'app-incoming-transactions-graph',
@@ -22,8 +22,12 @@ const OUTLIERS_MEDIAN_MULTIPLIER = 4;
   `],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class IncomingTransactionsGraphComponent implements OnInit, OnChanges, OnDestroy {
-  @Input() data: any;
+export class IncomingTransactionsGraphComponent implements OnChanges {
+  private readonly guide = new SampleGuide();
+  @ViewChild('marker', { static: true }) marker: ElementRef<HTMLElement>;
+  @Input() utc = false;
+  @Input() set markerAt(value: number | null) { this.guide.time = value; }
+  @Input() data: { series: number[][][] };
   @Input() theme: string;
   @Input() height: number | string = '200';
   @Input() right: number | string = '10';
@@ -31,7 +35,7 @@ export class IncomingTransactionsGraphComponent implements OnInit, OnChanges, On
   @Input() left: number | string = '0';
   @Input() template: ('widget' | 'advanced') = 'widget';
   @Input() windowPreferenceOverride: string;
-  @Input() outlierCappingEnabled: boolean = false;
+  @Input() ceiling: number | null = null;
   @Input() isLoading: boolean;
 
   mempoolStatsChartOption: EChartsOption = {};
@@ -39,11 +43,8 @@ export class IncomingTransactionsGraphComponent implements OnInit, OnChanges, On
     renderer: 'svg'
   };
   windowPreference: string;
-  chartInstance: any = undefined;
+  chartInstance: echarts.ECharts;
   MA: number[][] = [];
-  weightMode: boolean = false;
-  rateUnitSub: Subscription;
-  medianVbytesPerSecond: number | undefined;
 
   constructor(
     @Inject(LOCALE_ID) private locale: string,
@@ -51,121 +52,52 @@ export class IncomingTransactionsGraphComponent implements OnInit, OnChanges, On
     public stateService: StateService,
   ) { }
 
-  ngOnInit() {
-    this.rateUnitSub = this.stateService.rateUnits$.subscribe(rateUnits => {
-      this.weightMode = rateUnits === 'wu';
-      if (this.data) {
-        this.mountChart();
-      }
-    });
-  }
-
-  ngOnChanges(): void {
+  ngOnChanges(changes: SimpleChanges): void {
+    // A cursor update must not reset the zoom or discard the current touch tooltip.
+    if (changes.markerAt && Object.keys(changes).length === 1) { return; }
     if (!this.data) {
       return;
     }
     this.windowPreference = (this.windowPreferenceOverride ? this.windowPreferenceOverride : this.storageService.getValue('graphWindowPreference')) || '2h';
-    const windowSize = Math.max(10, Math.floor(this.data.series[0].length / 8));
-    this.MA = this.calculateMA(this.data.series[0], windowSize);
-    if (this.outlierCappingEnabled === true) {
-      this.computeMedianVbytesPerSecond(this.data.series[0]);
-    }
+    const windowSize = averageWidth(this.data.series[0].length);
+    this.MA = movingAverage(this.data.series[0], windowSize);
     this.mountChart();
   }
 
-  rendered() {
-    if (!this.data) {
-      return; 
-    }
-  }
-
-  /**
-   * Calculate the median value of the vbytes per second chart to hide outliers
-   */
-  computeMedianVbytesPerSecond(data: number[][]): void {
-    const sizes: number[] = [];
-    for (const value of data) {
-      sizes.push(value[1]);
-    }
-    const sorted = sizes.slice().sort((a, b) => a - b);
-    const middle = Math.floor(sorted.length / 2);
-    this.medianVbytesPerSecond = sorted[middle];
-    if (sorted.length % 2 === 0) {
-      this.medianVbytesPerSecond = (sorted[middle - 1] + sorted[middle]) / 2;
-    }
-  }
-
-  /// calculate the moving average of the provided data based on windowSize
-  calculateMA(data: number[][], windowSize: number = 100): number[][] {
-    //update const variables that are not changed
-    const ma: number[][] = [];
-    let sum = 0;
-    let i = 0;
-
-    //calculate the centered moving average
-    for (i = 0; i < data.length; i++) {
-      sum += data[i][1];
-      if (i >= windowSize) {
-        sum -= data[i - windowSize][1];
-        const midpoint = i - Math.floor(windowSize / 2);
-        const avg = sum / windowSize;
-        ma.push([data[midpoint][0], avg]);
-      }
-    }
-
-    //return the moving average array
-    return ma;
-  }
-
   mountChart(): void {
-    //create an array for the echart series
-    //similar to how it is done in mempool-graph.component.ts
-    const seriesGraph = [];
+    const points = this.data.series[0];
+    const displayRate = (value: number): string => formatNumber(value, this.locale, value < 0.01 ? '1.0-8' : '1.0-2');
+    const seriesGraph: LineSeriesOption[] = [];
     seriesGraph.push({
       zlevel: 0,
       name: 'data',
       data: this.data.series[0],
       type: 'line',
       smooth: false,
-      showSymbol: false,
-      symbol: 'none',
-      lineStyle: {
-        width: 3,
-      },
-      markLine: {
-        silent: true,
-        symbol: 'none',
-        lineStyle: {
-          color: '#fff',
-          opacity: 1,
-          width: 2,
-        },
-        data: [{
-          yAxis: 1667,
-          label: {
-            show: false,
-            color: '#ffffff',
-          }
-        }],
-      }
+      showSymbol: points.length === 1,
+      symbol: 'circle',
+      lineStyle: { width: 2, color: '#60dfc4' },
+      itemStyle: { color: '#60dfc4' },
     });
-    if (this.template !== 'widget') {
+    if (this.template !== 'widget' && this.MA.length) {
       seriesGraph.push({
         zlevel: 0,
         name: 'MA',
         data: this.MA,
         type: 'line',
         smooth: false,
-        showSymbol: false,
-        symbol: 'none',
+        showSymbol: this.MA.length === 1,
+        symbol: 'circle',
         lineStyle: {
           width: 2,
-          color: "white",
+          color: '#ffcb8d',
         }
       });
     }
 
     this.mempoolStatsChartOption = {
+      // SVG export reads the rendered background, not getDataURL's canvas option.
+      backgroundColor: this.template === 'advanced' ? '#101b2f' : undefined,
       grid: {
         height: this.height,
         right: this.right,
@@ -173,11 +105,12 @@ export class IncomingTransactionsGraphComponent implements OnInit, OnChanges, On
         left: this.left,
       },
       animation: false,
+      useUTC: this.utc,
       dataZoom: (this.template === 'widget' && this.isMobile()) ? null : [{
         type: 'inside',
         realtime: true,
         zoomLock: (this.template === 'widget') ? true : false,
-        zoomOnMouseWheel: (this.template === 'advanced') ? true : false,
+        zoomOnMouseWheel: this.template === 'advanced' ? 'shift' : false,
         moveOnMouseMove: (this.template === 'widget') ? true : false,
         maxSpan: 100,
         minSpan: 10,
@@ -199,47 +132,37 @@ export class IncomingTransactionsGraphComponent implements OnInit, OnChanges, On
         },
       }],
       tooltip: {
-        show: !this.isMobile(),
+        show: this.template === 'advanced' || !this.isMobile(),
         trigger: 'axis',
-        position: (pos, params, el, elRect, size) => {
-          const obj = { top: -20 };
-          obj[['left', 'right'][+(pos[0] < size.viewSize[0] / 2)]] = 80;
-          return obj;
-        },
-        extraCssText: `background: transparent;
-                      border: none;
-                      box-shadow: none;`,
-        axisPointer: {
-          type: 'line',
-        },
-        formatter: (params: any) => {
-          const bestItem = params.reduce((best, item) => {
-            return (item.seriesName === 'data' && (!best || best.value[1] < item.value[1])) ? item : best;
-          }, null);
-          const axisValueLabel: string = formatterXAxis(this.locale, this.windowPreference, bestItem.axisValue);
-          const colorSpan = (color: string) => `<span class="indicator" style="background-color: ` + color + `"></span>`;
-          let itemFormatted = '<div class="title">' + axisValueLabel + '</div>';
-          if (bestItem) {
-            itemFormatted += `<div class="item">
-                  <div class="indicator-container">${colorSpan(bestItem.color)}</div>
-                  <div class="grow"></div>
-                  <div class="value">${formatNumber(bestItem.value[1], this.locale, '1.0-0')} <span class="symbol">B/s</span></div>
-                </div>`;
-          }
-          return `<div class="tx-wrapper-tooltip-chart ${(this.template === 'advanced') ? 'tx-wrapper-tooltip-chart-advanced' : ''}" 
-                  style="width: ${(this.windowPreference === '2h' || this.template === 'widget') ? '125px' : '215px'}">${itemFormatted}</div>`;
+        confine: true,
+        backgroundColor: '#0b172b',
+        borderColor: '#31496c',
+        textStyle: { color: '#ebf4ff', fontSize: 12 },
+        axisPointer: { type: 'line' },
+        formatter: (params): string => {
+          if (!Array.isArray(params) || !params.length) { return ''; }
+          const time = this.utc ? new Date(Number(params[0].value[0])).toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
+            : formatterXAxis(this.locale, this.windowPreference, Number(params[0].value[0]));
+          // Before the first complete window there is no moving average.
+          const items = params.filter(item => item.value[0] === params[0].value[0]).map(item => {
+            const label = item.seriesName === 'MA' ? $localize`:@@charts.movingAverage:Moving average` + ' ' : '';
+            return item.marker + ' ' + label + displayRate(item.value[1]) + ' B/s';
+          });
+          return time + '<br>' + items.join('<br>');
         }
       },
       xAxis: [
         {
-          name: this.template === 'widget' ? '' : formatterXAxisLabel(this.locale, this.windowPreference),
+          name: this.template === 'widget' ? '' : rangeCaption(this.locale, points[0]?.[0], points[points.length - 1]?.[0], this.utc),
           nameLocation: 'middle',
           nameTextStyle: {
+            color: '#9bb1d2',
             padding: [20, 0, 0, 0],
           },
           type: 'time',
           axisLabel: {
-            margin: 20,
+            color: '#a8bad7',
+            margin: 16,
             align: 'center',
             fontSize: 11,
             lineHeight: 12,
@@ -249,97 +172,41 @@ export class IncomingTransactionsGraphComponent implements OnInit, OnChanges, On
         }
       ],
       yAxis: {
-        max: (value): number => {
-          let cappedMax = value.max;
-          if (this.outlierCappingEnabled && value.max >= (this.medianVbytesPerSecond * OUTLIERS_MEDIAN_MULTIPLIER)) {
-            cappedMax = Math.round(this.medianVbytesPerSecond * OUTLIERS_MEDIAN_MULTIPLIER);
-          }
-          // always show the clearing rate line, plus a small margin
-          return Math.max(1800, cappedMax);
-        },
+        // OP_CAT throughput is measured in B/s. Size the scale from these samples.
+        max: this.ceiling ?? undefined,
         type: 'value',
         axisLabel: {
           fontSize: 11,
-          formatter: (value): string => {
-            return this.weightMode ? (value * 4).toString() : value.toString();
-          }
+          color: '#a8bad7',
+          formatter: (value): string => displayRate(value),
         },
         splitLine: {
           lineStyle: {
             type: 'dotted',
-            color: 'var(--transparent-fg)',
+            color: '#a8bad7',
             opacity: 0.25,
           }
         }
       },
       series: seriesGraph,
-      visualMap: {
-        show: false,
-        top: 50,
-        right: 10,
-        pieces: [{
-          gt: 0,
-          lte: 1667,
-          color: '#7CB342'
-        },
-        {
-          gt: 1667,
-          lte: 2000,
-          color: '#FDD835'
-        },
-        {
-          gt: 2000,
-          lte: 2500,
-          color: '#FFB300'
-        },
-        {
-          gt: 2500,
-          lte: 3000,
-          color: '#FB8C00'
-        },
-        {
-          gt: 3000,
-          lte: 3500,
-          color: '#F4511E'
-        },
-        {
-          gt: 3500,
-          color: '#D81B60'
-        }],
-        outOfRange: {
-          color: '#999'
-        }
-      },
     };
   }
 
-  onChartInit(ec) {
+  onChartInit(ec: echarts.ECharts): void {
     this.chartInstance = ec;
+    if (this.template === 'advanced') {
+      this.guide.attach(ec, this.marker.nativeElement);
+      ec.getDom().addEventListener('wheel', preservePageWheel, { capture: true, passive: true });
+    }
   }
 
-  isMobile() {
+  isMobile(): boolean {
     return window.innerWidth <= 767.98;
   }
 
-  onSaveChart(timespan) {
-    // @ts-ignore
-    const prevHeight = this.mempoolStatsChartOption.grid.height;
-    const now = new Date();
-    // @ts-ignore
-    this.mempoolStatsChartOption.grid.height = prevHeight + 20;
-    this.mempoolStatsChartOption.backgroundColor = 'var(--active-bg)';
-    this.chartInstance.setOption(this.mempoolStatsChartOption);
+  onSaveChart(timespan: string): void {
     download(this.chartInstance.getDataURL({
-      pixelRatio: 2,
       excludeComponents: ['dataZoom'],
-    }), `incoming-vbytes-${timespan}-${Math.round(now.getTime() / 1000)}.svg`);
-    // @ts-ignore
-    this.mempoolStatsChartOption.grid.height = prevHeight;
-    this.mempoolStatsChartOption.backgroundColor = 'none';
-    this.chartInstance.setOption(this.mempoolStatsChartOption);
-  }
-
-  ngOnDestroy(): void {
-    this.rateUnitSub.unsubscribe();
+    }), `incoming-vbytes-${timespan}-${Math.round(Date.now() / 1000)}.svg`);
   }
 }

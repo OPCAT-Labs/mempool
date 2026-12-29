@@ -35,6 +35,8 @@ export interface WebsocketResponse {
   'track-scriptpubkeys'?: string[];
   'track-asset'?: string;
   'track-mempool-block'?: number;
+  'track-mempool-txids'?: boolean;
+  'mempool-txids'?: MempoolIdDelta;
   'track-rbf'?: string;
   'track-rbf-summary'?: boolean;
   'track-accelerations'?: boolean;
@@ -57,6 +59,14 @@ export interface ReplacementInfo {
   newFee: number;
   newVsize: number;
 }
+export interface MempoolIdDelta {
+  sequence: number;
+  added: string[];
+  removed: string[];
+  mined: string[];
+  replaced: { replaced: string; by: string }[];
+}
+
 export interface MempoolBlock {
   blink?: boolean;
   height?: number;

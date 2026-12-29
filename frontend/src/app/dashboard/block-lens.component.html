@@ -1,0 +1,33 @@
+<div class="lens">
+  <div class="stage" tabindex="0" role="group" aria-label="Swipe or use arrow keys to turn. Home resets the view." i18n-aria-label="@@night.sky.swipe"
+    (pointerdown)="startSwipe($event)" (pointerup)="finishSwipe($event)"
+    (keydown.arrowleft)="$event.preventDefault();turn(-1)" (keydown.arrowright)="$event.preventDefault();turn(1)" (keydown.home)="$event.preventDefault();face=-1">
+    <div class="solid" aria-hidden="true" [attr.data-face]="face">
+      @for(hash of [block.id, block.previousblockhash, block.merkle_root]; track side; let side=$index) {
+        <div class="matrix">
+          @for(c of hash; track $index) {
+            <i [class.hit]="side === face && digit === $index" [style.background]="brightness[hex.indexOf(c)]" [class.light]="hex.indexOf(c) > 10">{{c}}</i>
+          }
+        </div>
+      }
+    </div>
+  </div>
+  <div class="caption">
+    <div class="faces">
+      @for(label of labels; track $index) {
+        <button type="button" [attr.aria-pressed]="face === $index" (click)="face = face === $index ? -1 : $index">{{label}}</button>
+      }
+    </div>
+    <div class="reading" aria-live="polite">
+      <code dir="ltr">@if(face >= 0) { {{hash.slice(0,digit)}}<mark>{{hash[digit]}}</mark>{{hash.slice(digit+1)}}} @else { {{hash}}}</code>
+      <app-clipboard [text]="hash"></app-clipboard>
+    </div>
+    @if(face >= 0 && hash.length === 64) {
+      <label class="digit" dir="ltr"><span>{{digit+1}} / 64</span>
+        <input type="range" min="0" max="63" [value]="digit" (input)="digit = +$any($event.target).value"
+          aria-label="Digit position" i18n-aria-label="@@night.sky.digit">
+      </label>
+    }
+    <p i18n="@@night.sky.pixels">Each tile is one hexadecimal digit. Brighter tiles represent higher values.</p>
+  </div>
+</div>

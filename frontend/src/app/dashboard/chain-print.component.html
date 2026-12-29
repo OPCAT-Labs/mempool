@@ -1,0 +1,190 @@
+<section class="chain-print" (keydown.escape)="escape($event)">
+  <button type="button" class="print-trigger" [attr.aria-expanded]="opened" (click)="toggle()">
+    <svg class="print-emblem" viewBox="0 0 34 34" aria-hidden="true" shape-rendering="crispEdges">
+      <path fill="#ffe4b6" d="M1 2h32v30H1z"/>
+      <path fill="#192339" d="M4 5h26v19H4zM6 27h12v2H6zM25 27h3v2h-3z"/>
+      <path fill="#ffb16b" d="M20 8h6v6h-6zM6 20h2v-3h3v-3h4v3h3v3h3v2H6z"/>
+      <path fill="#72dfcf" d="M15 22v-2h4v-2h3v-2h3v2h3v4z"/>
+    </svg>
+    <span class="print-date"><span i18n="@@print900.history">Historical example</span> · #445019 <time datetime="2026-12-20T13:04:21Z">2026-12-20</time></span>
+    <strong class="mint-title"><span>CAT721</span> <span i18n="@@join1200.first">What comes first, the header or the image?</span></strong>
+    <span class="print-film" aria-hidden="true">
+      @for (byte of header; track $index) {
+        <i [attr.data-byte]="byte" [style.height.px]="3 + (byte % 17)"></i>
+      }
+    </span>
+    <span class="print-size print-plug" dir="ltr"><b>24 B</b><b>JPEG · 12,364 B</b></span>
+    @if(opened) { <span class="print-act" i18n="@@print900.close">Close ↑</span> }
+    @else { <span class="print-act" i18n="@@print1000.view">Trace both outputs ↓</span> }
+  </button>
+  @if (opened) {
+    <div class="print-body">
+      @if (source$ | async; as sample) {
+        @if (sample.packet) {
+          <div class="print-loaded">
+            <figure>
+              <img class="print-photo" [src]="sample.src" width="200" height="200" alt="ClawChat Avatar #0">
+              <figcaption><a class="print-origin" [routerLink]="['/collections' | relativeUrl]" [queryParams]="{id: collection, nft: 0, origin: 1}">ClawChat Avatar #0 ↗</a><br><a class="print-save" download="clawchat-445019-0.jpg" [href]="sample.src" i18n="@@print900.save">Original JPEG ↓</a> · 200 × 200
+                <a class="print-twins" [routerLink]="['/collections' | relativeUrl]" [queryParams]="{id: collection, nft: 0, pair: namesake}" i18n="@@print900.twins">Compare same name &amp; ID ↗</a>
+              </figcaption>
+            </figure>
+            <div class="print-info">
+              <app-join-strip [packet]="sample.packet" [changed]="!!trial" (edit)="toggleCopy(sample.packet)" [image]="sample.image" [expected]="sample.expected"></app-join-strip>
+              @if ({ reading: ((tracing ? spending$ : null) | async) }; as evidence) {
+              @if ({ valid: !!evidence.reading?.tx && matches(sample.tx, evidence.reading.tx) }; as check) {
+              <div class="mint-proof">
+                <div class="mint-ends">
+                  <span i18n="@@print1000.src">Original outputs</span>
+                  <span><span i18n="@@print1000.dest">Mint inputs</span>
+                    @if (check.valid) {
+                      <small class="mint-rest">+{{evidence.reading.tx.vin.length - 2}} <span i18n="@@print1000.more">other</span></small>
+                    }
+                  </span>
+                </div>
+                <div class="mint-stubs">
+                  <button type="button" class="mint-stub" #imageStub
+                    (keydown.arrowdown)="$event.preventDefault(); digestStub.focus(); selected = 1" (click)="selected = 0" [attr.aria-pressed]="selected === 0">
+                    <b>00</b>
+                    <span i18n="@@print1000.picture">Image &amp; format</span>
+                    <small dir="ltr">{{sample.packet.length / 2 | number}} B</small>
+                  </button>
+                  <button type="button" class="mint-stub" #digestStub
+                    (keydown.arrowup)="$event.preventDefault(); imageStub.focus(); selected = 0" (click)="selected = 1" [attr.aria-pressed]="selected === 1">
+                    <b>01</b>
+                    <span i18n="@@print1000.promise">Mint data with commitment</span>
+                    <small dir="ltr">{{sample.tx.vout[1].data.length / 2}} B</small>
+                  </button>
+                </div>
+                <div class="mint-slots">
+                  @for (out of [0, 1]; track out) {
+                    <button type="button" class="mint-slot" [class.verified]="check.valid" [class.lit]="selected === out"
+                      [disabled]="!check.valid" [attr.aria-pressed]="check.valid ? selected === out : null" (click)="selected = out">
+                      @if (check.valid) {
+                        <span>vin {{out + 1}}</span>
+                      } @else {
+                        <span i18n="@@print1000.pending">Unchecked</span>
+                      }
+                    </button>
+                  }
+                </div>
+              </div>
+              <p class="mint-guide" aria-live="polite">
+                <a class="mint-field" [routerLink]="['/tx' | relativeUrl, txid]" [queryParams]="{byte: 'data-' + selected}" fragment="bytes" dir="ltr">vout {{selected}} ↗</a>
+                @if (selected === 0) {
+                  <span i18n="@@print1000.take">This output carries the JPEG and its format information.</span>
+                } @else {
+                  <span i18n="@@print1000.bind">This output records the digest of the entire envelope.</span>
+                  <span class="mint-subset" dir="ltr">32 B · <code class="mint-hash">{{sample.expected.slice(0, 8)}}…{{sample.expected.slice(-8)}}</code></span>
+                }
+              </p>
+              <div class="print-trace">
+                  <button type="button" class="print-mint" (click)="tracing = !tracing" [attr.aria-expanded]="tracing">
+                    @if (!tracing) {
+                      <span i18n="@@print1000.check">Check mint transaction</span>
+                    } @else if (!evidence.reading) {
+                      <span i18n="@@print1000.stop">Stop waiting</span>
+                    } @else {
+                      <span i18n="@@print1000.less">Close check</span>
+                    }
+                  </button>
+                  @if (evidence.reading; as result) {
+                    @if (!result.tx) {
+                      @if (result.delayed) {
+                        <span role="status" class="mint-missing mint-timeout" i18n="@@print1000.late">No reply in 15 seconds. Inputs not checked.</span>
+                      } @else {
+                        <span role="status" class="mint-missing" i18n="@@print1000.incomplete">Could not read mint inputs. Not checked yet.</span>
+                      }
+                      <button type="button" class="mint-again" (click)="retryMint()" i18n="@@print1000.again">Retry mint</button>
+                    } @else if (check.valid) {
+                      <span class="print-spent" i18n="@@print900.both">Both outputs spent together</span>
+                      <a class="mint-join" [routerLink]="['/tx' | relativeUrl, mintTx]" [queryParams]="{join: selected + 1}" fragment="join"><span i18n="@@print1000.inspect">Mint transaction</span> · vin {{selected + 1}} ↗</a>
+                      <details class="mint-amounts">
+                        <summary i18n="@@print1000.values">Input amounts</summary>
+                        <div class="mint-total">vin 1 + 2 · {{sample.tx.vout[0].value}} + {{sample.tx.vout[1].value | number}} = {{sample.tx.vout[0].value + sample.tx.vout[1].value | number}} sat</div>
+                        <div class="mint-other">vin 0 · {{result.tx.vin[0].prevout.value}} sat</div>
+                        <p i18n="@@print1000.price">These are input values. They do not indicate a sale price.</p>
+                      </details>
+                      <div class="print-flow">
+                        @for (index of [1, 2]; track index) {
+                          <a class="print-vin" [routerLink]="['/tx' | relativeUrl, mintTx]" [queryParams]="{showFlow: true, trace: 'ledger-vin-' + index}" fragment="flow">vout {{index - 1}} → vin {{index}} ↗</a>
+                        }
+                        @if (sample.tx.fee === 13 && result.tx.fee === 4) {
+                          <span class="print-fees"><span i18n="@@print900.fees">Fees for two transactions</span> {{sample.tx.fee}} + {{result.tx.fee}} = {{sample.tx.fee + result.tx.fee}} sat</span>
+                        }
+                      </div>
+                    } @else {
+                      <span role="status" class="print-conflict" i18n="@@print900.conflict">Mint inputs do not match this example.</span>
+                      <a class="mint-review" [routerLink]="['/tx' | relativeUrl, mintTx]" [queryParams]="{showFlow: true, trace: 'ledger'}" fragment="flow" i18n="@@print1000.review">Inspect mint inputs ↗</a>
+                    }
+                  } @else if (tracing) {
+                    <span role="status" class="mint-wait" i18n="@@print900.reading">Reading inputs…</span>
+                  }
+              </div>
+              }
+              }
+              <app-local-proof [original]="sample.image"></app-local-proof>
+              <div class="print-weight">vout 0 · 1 sat · data {{sample.packet.length / 2 | number}} B</div>
+              <div class="print-parts">
+                <button type="button" class="print-prefix" (click)="jpeg = false" [attr.aria-pressed]="!jpeg"><span i18n="@@print900.wrap">Envelope</span> {{(sample.packet.length-sample.image.length)/2}} B</button>
+                <button type="button" class="print-jpeg" (click)="jpeg = true" [attr.aria-pressed]="jpeg">JPEG {{sample.image.length/2 | number}} B</button>
+                <span class="print-mark" dir="ltr">{{jpeg ? (head(sample.packet) | slice:0:5) + ' · JPEG' : sample.label}}</span>
+            </div>
+              <div class="print-scan">
+                <span i18n="@@print900.first">First 12 bytes · original</span>
+                <code dir="ltr">{{head(sample.packet)}}</code>
+                <a class="print-offset" [routerLink]="['/tx' | relativeUrl, txid]" [queryParams]="{byte: jpeg ? 214 : 190}" fragment="bytes">
+                  <span i18n="@@print900.byte">Transaction byte</span> {{jpeg ? 214 : 190}} ↗
+                </a>
+              </div>
+              <div class="print-test" aria-live="polite">
+                <span class="print-scope" i18n="@@join1200.order">Original order · header + JPEG</span>
+                @if (trial) {
+                  <span class="print-mismatch" i18n="@@print900.mismatch">Local copy differs · FF → FE</span>
+                } @else {
+                  <span class="print-match" i18n="@@print900.match">Matches the content commitment</span>
+                }
+                <button type="button" [class.print-undo]="trial" [class.print-change]="!trial" (click)="toggleCopy(sample.packet)">
+                  @if (trial) {
+                    <span i18n="@@print900.undo">Reset copy</span>
+                  } @else {
+                    <span i18n="@@print900.change">Change 1 byte locally</span>
+                  }
+                </button>
+              </div>
+              <p class="print-note" i18n="@@print900.note">Only the local copy changes. The image and on-chain record stay intact.</p>
+              <details class="print-sums">
+                <summary i18n="@@print900.hashes">Compare SHA-256 digests</summary>
+                <span i18n="@@print900.expected">vout 1 · content commitment</span>
+                <code class="print-original" dir="ltr">{{sample.expected}}</code>
+                @if(trial) {
+                  <span i18n="@@print900.copy">Local copy · full envelope</span>
+                } @else {
+                  <span i18n="@@print900.computed">vout 0 · full envelope</span>
+                }
+                <code class="print-computed" dir="ltr">{{trial || sample.digest}}</code>
+                <span i18n="@@print900.file">JPEG file only</span>
+                <code class="print-image-id" dir="ltr">{{sample.fileHash}}</code>
+              </details>
+              <div class="mint-links">
+                <a class="mint-block" [routerLink]="['/block' | relativeUrl, blockId]" [queryParams]="{join: '9:10'}">
+                  <span i18n="@@print1000.block">In block</span> · #9 / #10 ↗
+                </a>
+                <a class="mint-gallery" [routerLink]="['/collections' | relativeUrl]" [queryParams]="{id: collection, gallery: 0}" i18n="@@print1000.gallery">CAT721 gallery ↗</a>
+              </div>
+              <p class="print-note print-limit" i18n="@@print900.limit">A content match alone cannot prove execution of OP_CAT.</p>
+            </div>
+          </div>
+        } @else {
+          @if (sample.invalid) {
+            <span class="print-invalid" role="status" i18n="@@print900.invalid">The output does not match the recorded example.</span>
+          } @else {
+            <span class="print-unavailable" role="status" i18n="@@print900.failed">Could not verify this example.</span>
+          }
+          <button type="button" class="print-retry" (click)="retry()" i18n="@@print900.retry">Read again</button>
+        }
+      } @else {
+        <span role="status" i18n="@@print900.loading">Reading output…</span>
+      }
+    </div>
+  }
+</section>

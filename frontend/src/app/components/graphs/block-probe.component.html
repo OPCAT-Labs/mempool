@@ -1,0 +1,84 @@
+<i class="guide" aria-hidden="true" hidden #guide></i>
+<button class="fold" type="button" [attr.aria-expanded]="expanded" (click)="toggle()">
+  <span i18n="@@polish27.graphs.inspect">Inspect samples</span>
+  <span>{{series.rows.length | number}} <span aria-hidden="true">{{expanded ? '⌃' : '⌄'}}</span></span>
+</button>
+@if (expanded) {
+  <div class="readings">
+    <div class="stamp">
+      <span class="when">{{series.point.time * 1000 | date:'yyyy-MM-dd HH:mm:ss':(series.utc ? 'UTC' : undefined)}}</span>
+      <button type="button" class="clock" [attr.aria-pressed]="series.utc" (click)="clock()">
+        @if (series.utc) { UTC } @else { <span i18n="@@polish27.graphs.local">Local time</span> }
+        <span aria-hidden="true"> ⇄</span>
+      </button>
+    </div>
+    <div class="seek">
+      <button class="prev" type="button" (click)="go(series.index - 1)" [disabled]="series.index === 0" aria-label="Previous sample" i18n-aria-label="@@polish27.graphs.prev">‹</button>
+      <input type="range" min="0" [max]="series.last" [value]="series.index" [disabled]="!series.last"
+        aria-label="Select sample" i18n-aria-label="@@polish27.graphs.select"
+        [attr.aria-valuetext]="(series.index + 1) + ' / ' + series.rows.length + ' · ' + series.point.value + ' ' + series.unit"
+        (input)="go($any($event.target).valueAsNumber)">
+      <button class="next" type="button" (click)="go(series.index + 1)" [disabled]="series.index === series.last" aria-label="Next sample" i18n-aria-label="@@polish27.graphs.next">›</button>
+      <span>{{series.index + 1 | number}}/{{series.rows.length | number}}</span>
+    </div>
+    <div class="figures" role="status" aria-atomic="true">
+      <b>{{series.point.value | number:'1.0-12'}} {{series.unit}}</b>
+      @if (series.point.height !== null) {
+        <a [routerLink]="['/block' | relativeUrl, series.point.height]">
+          <span i18n="@@polish27.graphs.around">Near block</span> #{{series.point.height}} ↗
+        </a>
+      }
+      @if (series.kind === 'size') {
+        @if (series.point.extra !== null) {
+          <span>{{series.point.extra | number:'1.0-8'}} WU</span>
+          <span>{{series.point.value / series.point.extra | number:'1.0-8'}} B/WU</span>
+        } @else if (series.point.conflict) {
+          <span class="warn" i18n="@@polish27.graphs.conflict">Conflicting weights</span>
+        } @else {
+          <span i18n="@@polish27.graphs.noWeight">Weight unavailable</span>
+        }
+      } @else if (series.point.extra !== null) {
+        <span>{{series.point.extra | number:'1.0-12'}} USD</span>
+      } @else { <span i18n="@@polish27.graphs.noUsd">USD quote unavailable</span> }
+    </div>
+    @if (series.baseline; as ref) {
+      <div class="delta">
+        <button class="revisit" type="button" (click)="go(series.ref)">
+          <span i18n="@@polish27.graphs.base">Reference</span> {{ref.time * 1000 | date:'yyyy-MM-dd HH:mm:ss':(series.utc ? 'UTC' : undefined)}} ↗
+        </button>
+        <span>{{ref.value | number:'1.0-12'}} {{series.unit}}</span>
+        <b>{{series.point.value > ref.value ? '+' : ''}}{{series.point.value - ref.value | number:'1.0-12'}} {{series.unit}}</b>
+        @if (ref.value) {
+          <span>{{(series.point.value - ref.value) / ref.value * 100 | number:'1.0-4'}}%</span>
+        }
+      </div>
+    }
+    <div class="actions">
+      <button class="peak" type="button" (click)="go(series.high)" i18n="@@polish27.graphs.high">High</button>
+      <button class="low" type="button" (click)="go(series.low)" i18n="@@polish27.graphs.low">Low</button>
+      <button class="pin" type="button" [attr.aria-pressed]="series.ref !== null" (click)="series.ref = series.ref === null ? series.index : null">
+        @if (series.ref !== null) { <span i18n="@@polish27.graphs.unpin">Unpin</span> }
+        @else { <span i18n="@@polish27.graphs.pin">Compare</span> }
+      </button>
+      <button class="latest" type="button" (click)="go(series.last)" [disabled]="series.index === series.last" i18n="@@polish27.graphs.latest">Latest</button>
+    </div>
+    <div class="locate">
+      <input #needle inputmode="numeric" type="text" autocomplete="off" placeholder="Average height" i18n-placeholder="@@polish27.graphs.hint"
+        aria-label="Average height" i18n-aria-label="@@polish27.graphs.hint" [attr.aria-invalid]="missing"
+        [value]="height" (input)="height = needle.value; missing = false" (keydown.enter)="!$any($event).isComposing && find()" (keydown.escape)="height = ''; missing = false">
+      <button class="find" type="button" [disabled]="!height.trim()" (click)="find()" i18n="@@polish27.graphs.go">Locate</button>
+    </div>
+    @if (missing) { <div role="alert" class="warn" i18n="@@polish27.graphs.absent">No sample has this average height in the current period.</div> }
+    <div class="foot">
+      <span i18n="@@polish27.graphs.averages">Samples may include multiple blocks.</span>
+      @if (series.skipped) {
+        <span class="warn"><span i18n="@@polish27.graphs.skipped">Invalid or repeated samples skipped</span> · {{series.skipped | number}}</span>
+      }
+      <button class="csv" type="button" (click)="save()">
+        @if (series.ref !== null) { <span i18n="@@polish27.graphs.segment">Selected interval</span> }
+        @else { <span i18n="@@polish27.graphs.period">Entire period</span> }
+        · {{series.count | number}} ↓ CSV
+      </button>
+    </div>
+  </div>
+}

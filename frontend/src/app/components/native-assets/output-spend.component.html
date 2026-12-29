@@ -1,0 +1,28 @@
+@if ({value: result$ | async}; as reading) {
+<button type="button" class="check-spend" (click)="check()" [disabled]="!!result$ && !reading.value">
+  @if (reading.value) { <span i18n="@@assets600.recheck">Recheck spend</span> }
+  @else { <span i18n="@@assets600.readNode">Check spend at node</span> }
+</button>
+@if (result$) {
+  <span role="status" class="spend-result">
+    <span i18n="@@pulse.protocol.node">Node</span> ·
+    @if (reading.value; as result) {
+      @if (!result.spend) { <b class="uncertain" i18n="@@assets600.unknown">Unknown</b> }
+      @else if (!result.spend.spent) { <b i18n="@@assets600.unspent">No spend observed</b> }
+      @else {
+        @if (result.spend.status?.confirmed === false) {
+          <b class="uncertain mempool-spend" i18n="@@assets600.pending">Mempool spend · unconfirmed</b>
+        } @else if (confirmed(result.spend)) {
+          <b class="spent" i18n="@@assets600.spent">Spent</b>
+          <a class="spend-block" [routerLink]="['/block' | relativeUrl, result.spend.status.block_hash]"> #{{result.spend.status.block_height | number}}</a>
+        } @else { <b class="uncertain" i18n="@@assets600.unknownSpend">Spend seen · confirmation unknown</b> }
+        <a class="spending-link" [routerLink]="['/tx' | relativeUrl, result.spend.txid]" [title]="result.spend.txid"
+          [queryParams]="{showFlow:true, trace:'vin-' + result.spend.vin}" fragment="flow">
+          {{result.spend.txid.slice(0,8)}}…{{result.spend.txid.slice(-6)}} · vin:{{result.spend.vin}} ↗
+        </a>
+      }
+      <small class="spend-time"><span i18n="@@assets600.readAt">Checked</span> {{result.checked | date:'yyyy-MM-dd HH:mm:ss':'UTC'}} UTC</small>
+    } @else { <span i18n="@@night.protocol.lookup">Loading…</span> }
+  </span>
+}
+}

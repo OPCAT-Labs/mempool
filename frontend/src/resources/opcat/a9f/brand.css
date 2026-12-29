@@ -1,0 +1,185 @@
+/* Keep the home link and its localized accessible name. Fit the English A9f
+   lettering to the space left by navigation, chain, search and language. */
+.shell-head .head-row a.wordmark {
+  container: explorer-brand / inline-size;
+  flex: 0 1 215px;
+  min-width: 32px;
+  min-height: 44px;
+  gap: 0;
+}
+.shell-head .head-row a.wordmark > span { display: none; }
+.shell-head .head-row a.wordmark > img {
+  display: block;
+  width: 100%;
+  height: 40px;
+  object-fit: contain;
+  object-position: left center;
+  content: url('./Explorer-Primary-on-dark.svg');
+}
+@media (min-width: 1440px) {
+  .shell-head .head-row a.wordmark { flex-basis: 262px; }
+  .shell-head .head-row a.wordmark > img { content: url('./Explorer-Full-on-dark.svg'); }
+}
+@media (max-width: 980px) {
+  .shell-head .head-row a.wordmark { margin-inline-end: 10px; flex-basis: 193px; }
+}
+@container explorer-brand (max-width: 176px) {
+  .shell-head .head-row a.wordmark > img { content: url('./Explorer-Mobile-on-dark.svg'); height: 33px; }
+}
+@container explorer-brand (max-width: 144px) {
+  .shell-head .head-row a.wordmark > img { content: url('./Explorer-Compact-on-dark.svg'); height: 39px; }
+}
+@container explorer-brand (max-width: 87px) {
+  .shell-head .head-row a.wordmark > img { content: normal; height: 32px; }
+}
+/* Standalone share previews and wallet widgets have their own headers.
+   Keep custom enterprise headers and third-party attribution intact. */
+app-master-page-preview .preview-wrapper .header-brand > app-svg-images,
+app-address-group .heading > app-svg-images {
+  display: inline-block;
+  background: url('./Explorer-Primary-on-dark.svg') left center / contain no-repeat;
+}
+app-master-page-preview .preview-wrapper .header-brand > app-svg-images > *,
+app-address-group .heading > app-svg-images > * { visibility: hidden; }
+@media (max-width: 510px) {
+  app-address-group .heading > app-svg-images { background-image: url('./Explorer-Compact-on-dark.svg'); }
+}
+
+/* The mascot only mounts while the corresponding Angular state is present. */
+img[data-d17] { pointer-events: none; object-fit: contain; max-width: 100%; }
+app-search-results .results .notice:has(> img[data-d17]) {
+  justify-content: flex-start;
+  padding-block: 5px;
+  gap: clamp(6px, 2vw, 16px);
+}
+app-search-results img[data-d17] {
+  flex: none;
+  width: clamp(80px, 24vw, 120px);
+  height: auto;
+}
+app-search-results .notice > img[data-d17] + span { min-width: 0; overflow-wrap: anywhere; }
+@media (max-height: 500px) {
+  app-search-results img[data-d17] { width: 75px; }
+}
+img[data-d17="lost"] { display: block; margin: 0 auto 12px; }
+app-transaction .title-block .container-buttons:has(img[data-d17]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+app-transaction img[data-d17="success"] { width: clamp(70px, 15vw, 100px); height: auto; }
+app-tracker .status-panel img[data-d17] { margin-bottom: 8px; }
+app-address .notice:has(> img[data-d17]), .asset-missing:has(> img[data-d17]) { flex-wrap: wrap; }
+app-address .notice > img[data-d17], .asset-missing > img[data-d17] {
+  flex-basis: 100%;
+  height: 56px;
+  margin: 0;
+}
+
+/* External SVG images can run in their own animation context. Select the
+   corresponding final frame from the document's motion preference. */
+@media (prefers-reduced-motion: reduce) {
+  img[data-d17="tracking"] { content: url('../mascot/tracking-still.svg'); }
+  img[data-d17="success"] { content: url('../mascot/success-still.svg'); }
+  img[data-d17="empty"] { content: url('../mascot/empty-still.svg'); }
+  img[data-d17="lost"] { content: url('../mascot/lost-still.svg'); }
+}
+/* The lost illustration spells 404. Keep the semantic heading readable
+   to assistive technology without repeating the same digits on screen. */
+app-page-not-found section > h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+app-page-not-found main section > p {
+  font-size: clamp(26px, 5vw, 38px);
+  color: #f6f8ff;
+  font-weight: 650;
+  letter-spacing: -.025em;
+  margin-block: 16px 26px;
+}
+
+/* Keep the existing home links' text accessible, with the product signature
+   replacing the original symbol-plus-text treatment. */
+footer .footer-brand > a.labs {
+  font-size: 0 !important;
+  gap: 0 !important;
+  letter-spacing: 0;
+}
+footer .footer-brand > a.labs img {
+  content: url('./Explorer-Full-on-dark.svg');
+  width: min(217px, 76vw);
+  height: 32px;
+  object-fit: contain;
+  object-position: left center;
+}
+app-tracker .nav-header > a > img[src="/resources/opcat/mark.svg"] {
+  content: url('./Explorer-Mobile-on-dark.svg');
+  width: min(166px, 50vw);
+  height: 33px;
+  object-fit: contain;
+  object-position: left center;
+}
+app-tracker .nav-header > a > img[src="/resources/opcat/mark.svg"] + strong {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* The home kitten is decorative. Keep the search field and the interactive
+   skyline cat in their original positions and leave their hit areas intact. */
+app-explorer .sky .lookup {
+  --home-kitten: url('../mascot/home.svg');
+}
+@media (prefers-reduced-motion: reduce) {
+  app-explorer .sky .lookup { --home-kitten: url('../mascot/home-still.svg'); }
+}
+app-explorer .sky .lookup > app-search-form > form.hero::before,
+app-explorer .sky .lookup > h1 > span:last-child::after {
+  position: absolute;
+  pointer-events: none;
+  aspect-ratio: 1;
+  background: var(--home-kitten) center bottom / contain no-repeat;
+  filter: drop-shadow(0 2px 3px #050c2280);
+}
+@media (min-width: 701px) {
+  app-explorer .sky .lookup > app-search-form > form.hero::before {
+    content: "";
+    bottom: 100%;
+    inset-inline-end: 8px;
+    width: clamp(46px, 5vw, 67px);
+  }
+  /* These longer translations sometimes fill the entire heading line. */
+  app-explorer .sky:not(.testnet):lang(ja) .lookup > app-search-form > form.hero::before,
+  app-explorer .sky.testnet:lang(es) .lookup > app-search-form > form.hero::before {
+    width: 29px;
+    inset-inline-end: -3px;
+  }
+  app-explorer .sky.testnet:is(:lang(zh), :lang(ja)) .lookup > app-search-form > form.hero::before {
+    width: clamp(30px, 92px - 4vw, 50px);
+    inset-inline-end: 2px;
+  }
+}
+@media (max-width: 700px) {
+  /* The title stacks on phones. Anchor to the translated word and reuse
+     the existing distance from the last line to the search box. */
+  app-explorer .sky .lookup > h1 > span:last-child { position: relative; }
+  app-explorer .sky .lookup > h1 > span:last-child::after {
+    content: "";
+    inset-inline-start: calc(100% + 5px);
+    bottom: -33px;
+    width: clamp(36px, 10.7vw, 50px);
+  }
+}
+@media (max-width: 550px) {
+  app-explorer .sky .lookup > h1 > span:last-child::after { bottom: -36px; }
+}
+@media (max-width: 355px) {
+  app-explorer .sky .lookup > h1 > span:last-child::after { bottom: -29px; }
+}

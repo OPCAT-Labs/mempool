@@ -5,7 +5,8 @@ import { AccelerationDelta, HealthCheckHost, IBackendInfo, MempoolBlock, Mempool
 import { Acceleration, AccelerationPosition, BlockExtended, CpfpInfo, DifficultyAdjustment, MempoolPosition, OptimizedMempoolStats, RbfTree, TransactionStripped } from '@interfaces/node-api.interface';
 import { Router, NavigationStart } from '@angular/router';
 import { isPlatformBrowser } from '@angular/common';
-import { filter, map, scan, share, shareReplay } from 'rxjs/operators';
+import { filter, map, scan, shareReplay } from 'rxjs/operators';
+import { ExplorerNetwork, networkPrefix } from '@app/shared/explorer-network';
 import { StorageService } from '@app/services/storage.service';
 import { hasTouchScreen } from '@app/shared/pipes/bytes-pipe/utils';
 import { ActiveFilter } from '@app/shared/filters.utils';
@@ -56,6 +57,8 @@ export interface Env {
   OFFICIAL_MEMPOOL_SPACE: boolean;
   BASE_MODULE: string;
   ROOT_NETWORK: string;
+  OPCAT_PEER_PORT?: number;
+  OPCAT_DEFAULT_NETWORK?: ExplorerNetwork;
   NGINX_PROTOCOL?: string;
   NGINX_HOSTNAME?: string;
   NGINX_PORT?: string;
@@ -131,6 +134,11 @@ const defaultEnv: Env = {
   'PROD_DOMAINS': [],
 };
 
+interface Projection {
+  block: number;
+  transactions: Record<string, TransactionStripped>;
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -146,8 +154,15 @@ export class StateService {
   env: Env;
   latestBlockHeight = -1;
   blocks: BlockExtended[] = [];
-  mempoolSequence: number;
-  mempoolBlockState: { block: number, transactions: { [txid: string]: TransactionStripped} };
+  mempoolSequence: number | null = null;
+  private readonly projection = new BehaviorSubject<Projection | null>(null);
+
+  get mempoolBlockState(): Projection | null { return this.projection.value; }
+
+  resetProjection(): void {
+    this.mempoolSequence = null;
+    if (this.projection.value) { this.projection.next(null); }
+  }
 
   backend$ = new BehaviorSubject<'esplora' | 'electrum' | 'none'>('esplora');
   networkChanged$ = new ReplaySubject<string>(1);
@@ -161,7 +176,7 @@ export class StateService {
   mempoolInfo$ = new ReplaySubject<MempoolInfo>(1);
   mempoolBlocks$ = new ReplaySubject<MempoolBlock[]>(1);
   mempoolBlockUpdate$ = new Subject<MempoolBlockUpdate>();
-  liveMempoolBlockTransactions$: Observable<{ block: number, transactions: { [txid: string]: TransactionStripped} }>;
+  readonly liveMempoolBlockTransactions$ = this.projection.asObservable();
   accelerations$ = new Subject<AccelerationDelta>();
   liveAccelerations$: Observable<Acceleration[]>;
   stratumJobUpdate$ = new Subject<{ state: Record<string, StratumJob> } | { job: StratumJob }>();
@@ -171,7 +186,7 @@ export class StateService {
   txRbfInfo$ = new Subject<RbfTree>();
   rbfLatest$ = new Subject<RbfTree[]>();
   rbfLatestSummary$ = new Subject<ReplacementInfo[]>();
-  utxoSpent$ = new Subject<object>();
+  utxoSpent$ = new Subject<{ network: string; source: string; changes: object | null }>();
   difficultyAdjustment$ = new ReplaySubject<DifficultyAdjustment>(1);
   mempoolTransactions$ = new Subject<Transaction>();
   mempoolTxPosition$ = new BehaviorSubject<{ txid: string, position: MempoolPosition, cpfp: CpfpInfo | null, accelerationPositions?: AccelerationPosition[] }>(null);
@@ -257,40 +272,29 @@ export class StateService {
       }
     });
 
-    this.liveMempoolBlockTransactions$ = this.mempoolBlockUpdate$.pipe(scan((acc: { block: number, transactions: { [txid: string]: TransactionStripped } }, change: MempoolBlockUpdate): { block: number, transactions: { [txid: string]: TransactionStripped } } => {
+    // The list and the WebGL map use one projection. Never apply a delta to
+    // a different slot, or to the previous socket while awaiting a snapshot.
+    this.mempoolBlockUpdate$.subscribe(change => {
+      const block = change.block;
       if (isMempoolState(change)) {
-        const txMap = {};
-        change.transactions.forEach(tx => {
-          txMap[tx.txid] = tx;
-        });
-        this.mempoolBlockState = {
-          block: change.block,
-          transactions: txMap
-        };
-        return this.mempoolBlockState;
-      } else {
-        change.added.forEach(tx => {
-          acc.transactions[tx.txid] = tx;
-        });
-        change.removed.forEach(txid => {
-          delete acc.transactions[txid];
-        });
-        change.changed.forEach(tx => {
-          if (acc.transactions[tx.txid]) {
-            acc.transactions[tx.txid].rate = tx.rate;
-            acc.transactions[tx.txid].acc = tx.acc;
-          }
-        });
-        this.mempoolBlockState = {
-          block: change.block,
-          transactions: acc.transactions
-        };
-        return this.mempoolBlockState;
+        const transactions: Record<string, TransactionStripped> = Object.create(null);
+        for (const tx of change.transactions) { transactions[tx.txid] = tx; }
+        this.projection.next({ block, transactions });
+        return;
       }
-    }, {}),
-    share()
-    );
-    this.liveMempoolBlockTransactions$.subscribe();
+      if (this.projection.value?.block !== block) { return; }
+      const transactions = this.projection.value.transactions;
+      for (const tx of change.added) { transactions[tx.txid] = tx; }
+      for (const id of change.removed) { delete transactions[id]; }
+      for (const tx of change.changed) {
+        if (transactions[tx.txid]) {
+          transactions[tx.txid].rate = tx.rate;
+          transactions[tx.txid].acc = tx.acc;
+          transactions[tx.txid].flags = tx.flags;
+        }
+      }
+      this.projection.next({ block, transactions });
+    });
 
     // Emits the full list of pending accelerations each time it changes
     this.liveAccelerations$ = this.accelerations$.pipe(
@@ -385,6 +389,10 @@ export class StateService {
     });
   }
 
+  get networkPrefix(): string {
+    return networkPrefix(this.env.ROOT_NETWORK, this.env.OPCAT_DEFAULT_NETWORK);
+  }
+
   setNetworkBasedonUrl(url: string) {
     if (this.env.BASE_MODULE !== 'mempool' && this.env.BASE_MODULE !== 'liquid') {
       return;
@@ -397,7 +405,9 @@ export class StateService {
     // ($|\/)                                       network string must end or end with a slash
     let networkMatches: object = url.match(/^\/(?:[a-z]{2}(?:-[A-Z]{2})?\/)?(?:preview\/)?(testnet4?|signet)($|\/)/);
 
-    if (!networkMatches && this.env.ROOT_NETWORK) {
+    // Mounted explorers switch by full navigation. A record path must never
+    // change the document's network independently of its API and socket.
+    if ((!networkMatches || this.env.OPCAT_DEFAULT_NETWORK) && this.env.ROOT_NETWORK) {
       networkMatches = { 1: this.env.ROOT_NETWORK };
     }
 
@@ -485,6 +495,7 @@ export class StateService {
   }
 
   resetChainTip() {
+    this.blocks = [];
     this.latestBlockHeight = -1;
     this.chainTip$.next(-1);
   }
@@ -497,13 +508,13 @@ export class StateService {
   }
 
   resetBlocks(blocks: BlockExtended[]): void {
-    this.blocks = blocks.reverse();
-    this.blocksSubject$.next(blocks);
+    // Validated windows arrive in display order.
+    this.blocks = blocks;
+    this.blocksSubject$.next(this.blocks);
   }
 
   addBlock(block: BlockExtended): void {
-    this.blocks.unshift(block);
-    this.blocks = this.blocks.slice(0, this.env.KEEP_BLOCKS_AMOUNT);
+    this.blocks = [block, ...this.blocks].slice(0, this.env.KEEP_BLOCKS_AMOUNT);
     this.blocksSubject$.next(this.blocks);
   }
 

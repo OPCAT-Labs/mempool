@@ -212,6 +212,7 @@ export interface BlockExtension {
 }
 
 export interface BlockExtended extends Block {
+  auxpowCoinbase?: string;
   extras?: BlockExtension;
 }
 

@@ -1,0 +1,130 @@
+<svg class="depot" [class.listening]="online" [class.dispatch]="online && dispatch" [class.working]="!!load"
+  [attr.data-transit]="inTransit" [attr.data-load]="load" [style.--cycle]="duration + 'ms'"
+  viewBox="0 0 140 144" stroke-linejoin="round" fill="none" aria-hidden="true">
+  <!-- The turntable and its outfeed share the vanishing lines of the block city. -->
+  <g stroke="#3cbcaf">
+    <path fill="#082435" d="M5 107 70 79l65 28v9L70 143 5 116Z"/>
+    <path fill="#0d4750" d="M5 107l65 27v9L5 116Z"/>
+    <path fill="#0e3744" stroke="#73efdb" d="M5 107 70 79l65 28-65 27Z"/>
+    <path fill="#071d30" d="M15 106 70 83l55 23-55 23Z"/>
+    <path stroke="#6ef4da" stroke-width="2" d="M10 113l14 6m4 1.5 5 2m4 1.5 5 2m63-2 21-9"/>
+    <path fill="#155a62" d="M32 105 70 89l38 16-38 17Z"/>
+    <path stroke="#9af3e4" d="m38 105 32 13 32-13M61 95l9-4 9 4"/>
+    <path class="pilot" stroke-width="3" stroke="#a0ffde" d="m52 130 16 7"/>
+  </g>
+
+  <!-- Lattice mast, counterweight, cab and travelling hoist. -->
+  <g stroke="#58d6c8" stroke-width="1.6">
+    <path fill="#0d3146" d="M16 101V90l12-5 13 6v11l-13 6Z"/>
+    <path fill="#17616c" d="M16 90l12 5 13-4m-13 4v13"/>
+    <path fill="#112f40" d="M22 95V26h12v69l-6 3Z"/>
+    <path stroke="#48b6ae" d="M22 94 34 82 22 70 34 58 22 46 34 34M34 94 22 82 34 70 22 58 34 46 22 34"/>
+    <path stroke="#acfff1" d="M22 93V29m12 64V29"/>
+    <path stroke="#ffbd66" d="M6 24 29 7l44 16M29 7l80 17M23 23 29 7l6 16"/>
+    <path stroke="#ffe5ab" fill="#ca722c" d="M5 24h103l9 6H5Z"/>
+    <path stroke="#7b412c" d="m9 25 6 5 6-5 6 5 6-5 6 5 6-5 6 5 6-5 6 5 6-5 6 5 6-5 6 5 6-5 6 5 6-5 6 5"/>
+    <path stroke="#ffc16e" d="M4 30h113"/>
+    <path fill="#143748" d="M3 29h16v13l-8 4-8-4Z"/>
+    <circle #port class="intake-port" cx="11" cy="36" r="4.5" fill="#126073" stroke="#99fff2"/>
+    <path stroke="#e3fffa" d="M11 33v6m-3-3h6"/>
+    @if (load) {
+      <circle class="impact" cx="11" cy="36" r="5" stroke="#b3ffed" stroke-width="2"/>
+    }
+    <path fill="#0c344a" stroke="#8cebe3" d="M31 31h11l4 9v6H31Z"/>
+    <path fill="#b4fcff" stroke="none" d="M34 34h6l3 6h-9Z"/>
+    <circle class="pilot" cx="29" cy="6" r="2.6" fill="#ff844f" stroke="#ffdfa0"/>
+  </g>
+
+  <!-- Clip the cables at the fixed underside of the boom, independent of load height. -->
+  <svg class="assembly" y="31" width="140" height="113" viewBox="0 31 140 113" overflow="hidden">
+    @if (occupied) {
+      <!-- Two sheared façades keep the same roof pitch while the walls rise. -->
+      <g class="tower-site" [attr.data-rise]="rise">
+        @for (side of [1, -1]; track side) {
+          <g [attr.transform]="'matrix(' + side + ' -0.43 0 1 70 114)'">
+            <g class="lift" [style.transform]="'scaleY(' + rise / 48 + ')'">
+              <path d="M0 0V-48H21V0Z" [attr.fill]="side === 1 ? '#0b4556' : '#14847f'"/>
+              <path stroke="#53daca" stroke-width="1.5" d="M0 0V-48M21 0V-48M0 0H21"/>
+              @for (bay of bays; track $index) {
+                <rect width="3.2" height="4.4" [attr.x]="bay.x" [attr.y]="bay.y"
+                  [class.lit]="bay.position + (side === 1 ? 4 : 0) < windows"
+                  [class.installing]="load > 0 && bay.position + (side === 1 ? 4 : 0) >= windows - load"
+                  [attr.fill]="side === 1 ? '#62d8cf' : '#c4ffef'"/>
+              }
+              <path stroke="#082b40" stroke-width="2" d="M0-9h21M0-25h21M0-41h21"/>
+            </g>
+          </g>
+        }
+        <g transform="translate(70 105)">
+          <g class="lift" [style.transform]="'translateY(' + -rise + 'px)'">
+            <path fill="#083b4c" stroke="#69edda" d="M-21 0 0-9 21 0 0 9Z"/>
+            <path stroke="#5fdac8" d="M-12-4.5 10 4.5M-10 4.5 12-4.5"/>
+            <path stroke="#ccfff4" stroke-width="2" d="M-21 0 0 9 21 0"/>
+          </g>
+        </g>
+      </g>
+    }
+    <g class="lift" [style.transform]="'translateY(' + (occupied ? 105 - rise : 78) + 'px)'">
+      <g class="spreader" [style.--clearance]="-clearance + 'px'">
+        <path stroke="#a2dcdd" stroke-width="1.4" d="M67-17V-71M73-17V-71"/>
+        <path fill="#ffbc63" stroke="#fff1bc" d="M65-20h10v6l-5 3-5-3Z"/>
+        @if (load) {
+          <g class="payload">
+            <path stroke="#91d4d0" d="m68-15-18 9m22-9 18 9"/>
+            <path fill="#128885" stroke="#88f7e6" d="M48-6 70-15 92-6v3L70 6 48-3Z"/>
+            <path fill="#43dbbd" stroke="#dffff7" stroke-width="1.4" d="M48-6 70-15 92-6 70 3Z"/>
+            <path fill="#127580" d="M58-6 70-11 82-6 70-1Z"/>
+            <path stroke="#e4fffa" stroke-width="2.2" [attr.d]="'M60-6h' + (18 * load / (load + 3))"/>
+          </g>
+        } @else {
+          <path stroke="#ffca70" stroke-width="2.6" d="M70-12v6a4 4 0 1 1-5 4"/>
+        }
+      </g>
+    </g>
+  </svg>
+  @if (online && dispatch) {
+    <g class="return-hook">
+      <path stroke="#a2dcdd" stroke-width="1.4" d="M67 33v9m6-9v9"/>
+      <path stroke="#ffca70" stroke-width="2.5" d="M70 43v4a3 3 0 1 1-4-2"/>
+      <path fill="#ffbc63" stroke="#fff1bc" d="M65 39h10v4l-5 2-5-2Z"/>
+    </g>
+  }
+  <path fill="#112a3e" stroke="#ffd598" d="M61 27h18v7H61Z"/>
+  <path stroke="#ffbc58" stroke-width="3" d="M64 31h12"/>
+
+  <!-- The articulated welder follows the moving edge of the top floor. -->
+  <path fill="#164757" stroke="#5fd6ce" d="M102 105V94l10-5 11 5v11l-11 5Z"/>
+  <path stroke="#89fff0" d="M102 94l10 5 11-5m-11 5v11"/>
+  <g transform="translate(112 95)" stroke-linecap="round">
+    <g class="drive">
+      <g class="joint" [style.transform]="'rotate(' + shoulder + 'rad)'">
+        <path stroke="#092238" stroke-width="11" d="M0 0H24"/>
+        <path stroke="#f6a146" stroke-width="7" d="M0 0H24"/>
+        <path stroke="#ffe5ab" stroke-width="1.7" d="M5-2h14"/>
+        <g transform="translate(24 0)">
+          <g class="joint" [style.transform]="'rotate(' + elbow + 'rad)'">
+            <path stroke="#0b2739" stroke-width="9" d="M0 0H22"/>
+            <path stroke="#ffbb61" stroke-width="5" d="M0 0H21"/>
+            <path stroke="#b7f1f4" stroke-width="3" d="M23 0h6"/>
+            @if (load && online) {
+              <g class="weld" transform="translate(30 0)">
+                <circle r="4.5" fill="#69f8ff" opacity=".45"/>
+                <path stroke="#e8ffff" stroke-width="2" d="M-2 0h5M0-5V5M-5-6l-2-3M-6 5l-3 2"/>
+              </g>
+            }
+          </g>
+        </g>
+        <path stroke="#ffdf99" fill="#20405a" stroke-width="2" d="M-5 0a5 5 0 1 0 10 0 5 5 0 1 0-10 0M20 0a4 4 0 1 0 8 0 4 4 0 1 0-8 0"/>
+      </g>
+    </g>
+  </g>
+
+  @if (load) {
+    @for (id of cargo; track id) {
+      <path class="incoming" [attr.data-txid]="id" data-amount="1" stroke-width="3"
+        [style.animation-delay.ms]="$index * duration * .19 / load"
+        [attr.d]="'M11 36V27H70V' + (occupied ? 90 - rise : 62)"
+        pathLength="100" stroke="#e3fffd" stroke-linecap="round" stroke-dasharray="9 105"/>
+    }
+  }
+</svg>

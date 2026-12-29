@@ -38,6 +38,8 @@ env:
   MEMPOOL_BACKEND: ${{ vars.MEMPOOL_BACKEND }}
   GCP_SECRET_CORE_RPC_PASSWORD: ${{ vars.GCP_SECRET_CORE_RPC_PASSWORD }}
   GCP_SECRET_DATABASE_PASSWORD: ${{ vars.GCP_SECRET_DATABASE_PASSWORD }}
+  # Optional: same-origin mount of the testnet explorer under /testnet/ (e.g. https://testnet.opcatlabs.io); empty = off
+  OPCAT_PEER_ORIGIN: ${{ vars.OPCAT_PEER_ORIGIN }}
   NODE_ENV: production
 
 jobs:
@@ -105,6 +107,13 @@ jobs:
           MEMPOOL_COMMIT_HASH: ${{ env.MEMPOOL_COMMIT_HASH }}
 
       # Build Frontend
+      # The frontend (Angular 17, R3700) is built and unit-tested on Node 22.
+      # Node stays on 22 for all remaining steps of this job (backend was built above on NODE_VERSION).
+      - name: Setup Node.js for frontend
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
@@ -150,9 +159,22 @@ jobs:
 
       - name: Build frontend
         working-directory: frontend
-        run: npm run build 2>&1 | grep -v "Generating localized bundles" || true
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | grep -v "Generating localized bundles"
+          # /resources is only populated by sync-assets; the R3700 HTML loads
+          # /resources/config.js and /resources/opcat/opcat-language.js
+          for f in resources/config.js resources/opcat/opcat-language.js zh/index.html en-US/index.html; do
+            test -s "dist/mempool/browser/$f" || { echo "❌ missing dist/mempool/browser/$f"; exit 1; }
+          done
         env:
           NODE_ENV: production
+          # sync-assets.js queries api.github.com; authenticate to avoid rate limits
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run frontend unit tests
+        working-directory: frontend
+        run: node --experimental-strip-types --test test/*.test.mjs
 
       - name: Create deployment package
         run: |
@@ -271,6 +293,7 @@ jobs:
           BACKEND_API=http://127.0.0.1:${BACKEND_PORT}
           ELECTRS_API=${ELECTRS_API}
           TRACKER_API=${TRACKER_API}
+          OPCAT_PEER_ORIGIN=${OPCAT_PEER_ORIGIN}
           NODE_ENV=${NODE_ENV}
           EOF
           echo "ENV_B64=$(base64 -w0 /tmp/env.prod)" >> $GITHUB_OUTPUT

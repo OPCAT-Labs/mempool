@@ -20,9 +20,16 @@ export class FiatCurrencyPipe implements PipeTransform {
   }
 
   transform(num: number, ...args: any[]): unknown {
-    const digits = args[0] || 1;
+    const digits = typeof args[0] === 'string' && args[0].match(/^\d+\.(\d+)-(\d+)$/);
     const currency = args[1] || this.currency || 'USD';
 
+    // Very small transaction fees would otherwise round to zero in fiat.
+    if (digits && Math.abs(num) < 0.1 && Number(digits[2]) > 2) {
+      return new Intl.NumberFormat(this.locale, {
+        style: 'currency', currency,
+        minimumFractionDigits: Number(digits[1]), maximumFractionDigits: Number(digits[2]),
+      }).format(num);
+    }
     if (Math.abs(num) >= 1000) {
       return new Intl.NumberFormat(this.locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(num);
     } else {

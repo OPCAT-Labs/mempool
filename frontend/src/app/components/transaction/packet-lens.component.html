@@ -1,0 +1,104 @@
+@if (frame) {
+  <section class="lens-panel">
+    @if ({proof: report | async}; as reading) {
+      @if (reading.proof?.src && !reading.proof.failed) {
+        <figure class="lens-paper">
+          <div class="lens-matte">
+            <img class="lens-image" [style.transform]="reading.proof.zoomed ? reading.proof.focus : null" #original (load)="loaded(reading.proof, original)" (error)="reading.proof.failed = true"
+              [src]="reading.proof.src" [alt]="'CAT721 #' + reading.proof.id">
+          </div>
+          @if (reading.proof.focus) {
+            <button type="button" class="lens-zoom" [attr.aria-pressed]="reading.proof.zoomed"
+              (click)="reading.proof.zoomed = !reading.proof.zoomed" i18n="@@lens1100.focus">Focus artwork</button>
+          }
+        </figure>
+      }
+      <div class="lens-copy">
+        <header><b>CAT · NFT</b><code class="lens-magic">03 63 61 74 53</code></header>
+        @if (size) {
+          <div class="lens-parts">
+            <button type="button" class="lens-prefix"
+              [attr.aria-pressed]="position >= frame.start && position < frame.start + image.body.start" (click)="locate.emit(frame.start)"><span i18n="@@lens1100.header">Header</span> · {{image.body.start | number}} B
+              <small class="lens-meta">(<span i18n="@@lens1100.includes">incl. metadata</span> {{image.meta.size | number}} B)</small>
+              <b dir="ltr">&#64;{{frame.start | number}}</b>
+            </button>
+            <button type="button" class="lens-total lens-body"
+              [attr.aria-pressed]="position >= frame.start + image.body.start && position < frame.start + frame.size" (click)="locate.emit(frame.start + image.body.start)">
+              <span i18n="@@lens1100.file">File</span> · {{image.body.size | number}} B
+              <b dir="ltr">&#64;{{frame.start + image.body.start | number}}</b>
+            </button>
+            <button class="lens-last" type="button" (click)="locate.emit(frame.start + frame.size - 1)">
+              <span i18n="@@lens1100.last">Last byte</span> <b dir="ltr">&#64;{{frame.start + frame.size - 1 | number}}</b>
+            </button>
+          </div>
+          <div class="lens-mode">
+            <strong class="lens-type">{{image.type}}</strong>
+            <span class="lens-width">{{size.width}} × {{size.height}}</span>
+            @if (reading.proof?.decoded && !reading.proof.failed) {
+              <a class="lens-download" [href]="reading.proof.src"
+                [attr.download]="txid + '-vout0.' + image.type.slice(6)" i18n="@@lens1100.download">Original file ↓</a>
+            }
+          </div>
+          @if (reading.proof; as proof) {
+            @if (proof.failed || (proof.expected === proof.packet && !proof.src)) {
+              <div class="lens-undecoded" role="status" i18n="@@lens1100.undecoded">Cannot display this image. The original bytes are still available.</div>
+            }
+            <div class="lens-result" role="status">
+              @if (proof.expected === proof.packet) {
+                <b class="lens-serial">#{{proof.id}}</b>
+                <span class="lens-match" i18n="@@lens1100.same">Envelope matches the commitment in vout 1</span>
+              } @else if (proof.expected) {
+                <span class="lens-diff" i18n="@@lens1100.diff">Envelope does not match the commitment in vout 1.</span>
+              } @else {
+                <span class="lens-unknown" i18n="@@lens1100.unknown">No readable commitment in vout 1.</span>
+              }
+              @if (proof.anchor !== undefined) {
+                <button class="lens-commit" type="button"
+                  [attr.aria-pressed]="position >= proof.anchor && position < proof.anchor + 32" (click)="locate.emit(proof.anchor)" dir="ltr">
+                  vout 1 · 32 B &#64;{{proof.anchor | number}}
+                </button>
+              }
+            </div>
+            @if (proof.decoded && !proof.failed && proof.expected === proof.packet) {
+              <app-byte-splice [frame]="frame" [image]="image" [position]="position" [expected]="proof.expected"
+                [anchor]="proof.anchor" [txid]="txid" (locate)="locate.emit($event)" (highlight)="highlight.emit($event)"></app-byte-splice>
+            }
+            <button type="button" class="lens-more" [attr.aria-expanded]="!!proof.more" (click)="proof.more = !proof.more">
+              <span i18n="@@lens1100.hashes">SHA-256 digests</span> {{proof.more ? '−' : '+'}}
+            </button>
+            <div class="lens-hashes" [class.shown]="proof.more">
+              <div><span i18n="@@lens1100.fileSum">File SHA-256</span>
+                <code class="lens-file-id">{{proof.file}}</code>
+              </div>
+              <div><span i18n="@@lens1100.packetSum">Envelope SHA-256</span>
+                <code class="lens-packet-id">{{proof.packet}}</code>
+              </div>
+              @if (proof.expected && proof.packet !== proof.expected) {
+                <div><span i18n="@@lens1100.recorded">Commitment in vout 1</span>
+                  <code class="lens-recorded">{{proof.expected}}</code>
+                </div>
+              }
+            </div>
+          } @else {
+            <div role="status" i18n="@@lens1100.pending">Image unverified. You can still inspect the bytes.</div>
+          }
+          @if (position >= frame.start + image.body.start && position < frame.start + frame.size) {
+            <div class="lens-relative" dir="ltr">
+              <code class="lens-context">{{context(-4, 4)}} <mark>{{context(0, 1)}}</mark> {{context(1, 4)}}</code>
+              <span i18n="@@lens1100.offset">File offset</span>
+              <b class="lens-offset">{{position - frame.start - image.body.start | number}}</b>
+              <span>+ {{frame.start + image.body.start | number}} = {{position | number}}</span>
+              <span>TX</span>
+              <input #ruler type="range" class="lens-ruler" min="0" [max]="image.body.size - 1"
+                [value]="position - frame.start - image.body.start" aria-label="Byte in image file" i18n-aria-label="@@lens1100.slide"
+                (input)="locate.emit(frame.start + image.body.start + ruler.valueAsNumber)">
+            </div>
+          }
+        } @else {
+          <div class="lens-unsupported" i18n="@@lens1100.unsupported">No supported continuous image found. Read the field bytes below.</div>
+          <small class="splice-unavailable" i18n="@@splice1200.skip">A join needs one continuous file. Bytes between fragments can shift the file offsets.</small>
+        }
+      </div>
+    }
+  </section>
+}

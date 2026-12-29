@@ -1,216 +1,395 @@
-<div class="container-xl" (window:resize)="onResize($event)">
+<div class="container block-page" (window:resize)="onResize($event)" id="block">
+  <a [routerLink]="['/blocks' | relativeUrl]" class="blocks-link">
+    <fa-icon [icon]="['fas', 'angle-left']" [fixedWidth]="true"></fa-icon>
+    <span i18n>All blocks</span>
+  </a>
 
-  <div class="title-block" [class.time-ltr]="timeLtr" id="block">
-    <div *ngIf="block?.stale" class="alert alert-mempool" role="alert">
-      <span i18n="block.reorged|Block reorg" class="alert-text">This block does not belong to the main chain, it has been replaced by:</span>
-      <app-truncate [text]="block.canonical" [lastChars]="12" [link]="['/block/' | relativeUrl, block.canonical]" [maxWidth]="480"></app-truncate>
-    </div>
+  <div class="heading">
     <h1>
-      <ng-container *ngIf="blockHeight == null || blockHeight > 0; else genesis" i18n="shared.block-title">Block</ng-container>
+      <ng-container *ngIf="blockHeight !== 0; else genesis" i18n="shared.block-title">Block</ng-container>
       <ng-template #genesis i18n="@@2303359202781425764">Genesis</ng-template>
-      <span class="next-previous-blocks">
-        <a *ngIf="showNextBlocklink" class="nav-arrow next" [routerLink]="['/block/' | relativeUrl, nextBlockHeight]" (click)="navigateToNextBlock()" i18n-ngbTooltip="Next Block" ngbTooltip="Next Block" placement="bottom">
-          <fa-icon [icon]="['fas', 'angle-left']" [fixedWidth]="true"></fa-icon>
-        </a>
-        <span *ngIf="!showNextBlocklink" placement="bottom" class="disable nav-arrow next">
-          <fa-icon [icon]="['fas', 'angle-left']" [fixedWidth]="true"></fa-icon>
-        </span>
-        <a [routerLink]="['/block/' | relativeUrl, blockHash]" class="block-link">{{ blockHeight }}</a>
-        <a *ngIf="showPreviousBlocklink && block" class="nav-arrow prev"  [routerLink]="['/block/' | relativeUrl, block.previousblockhash]" (click)="navigateToPreviousBlock()" i18n-ngbTooltip="Previous Block" ngbTooltip="Previous Block" placement="bottom">
-          <fa-icon [icon]="['fas', 'angle-right']" [fixedWidth]="true"></fa-icon>
-        </a>
-        <span *ngIf="!showPreviousBlocklink || !block" placement="bottom" class="disable nav-arrow prev">
-          <fa-icon [icon]="['fas', 'angle-right']" [fixedWidth]="true"></fa-icon>
-        </span>
-      </span>
+      <span *ngIf="blockHeight != null"> #{{ blockHeight }}</span>
     </h1>
-
-    <div class="grow"></div>
-
-    <button *ngIf="block?.stale" type="button" class="btn btn-sm btn-danger container-button" i18n="block.stale|Stale block state">Stale</button>
-
-    <button [routerLink]="['/' | relativeUrl]" class="btn btn-sm">&#10005;</button>
+    <nav *ngIf="block" class="stepper" [class.time-ltr]="timeLtr" i18n-aria-label aria-label="Adjacent blocks">
+      <a [routerLink]="showNextBlocklink ? ['/block/' | relativeUrl, nextBlockHeight] : null"
+        [attr.tabindex]="showNextBlocklink ? null : -1" [attr.aria-disabled]="!showNextBlocklink" i18n-aria-label aria-label="Next block" i18n-title title="Next block">
+        <fa-icon [icon]="['fas', 'angle-left']" [fixedWidth]="true"></fa-icon>
+      </a>
+      <a [routerLink]="showPreviousBlocklink ? ['/block/' | relativeUrl, block.previousblockhash] : null"
+        [attr.tabindex]="showPreviousBlocklink ? null : -1" [attr.aria-disabled]="!showPreviousBlocklink" i18n-aria-label aria-label="Previous block" i18n-title title="Previous block">
+        <fa-icon [icon]="['fas', 'angle-right']" [fixedWidth]="true"></fa-icon>
+      </a>
+    </nav>
   </div>
 
-  <div class="clearfix"></div>
+  <div *ngIf="block?.stale" class="alert alert-danger" role="alert">
+    <span i18n="block.reorged|Block reorg">This block does not belong to the main chain, it has been replaced by:</span>
+    <app-truncate *ngIf="block.canonical" [text]="block.canonical" [lastChars]="12" [link]="['/block/' | relativeUrl, block.canonical]" [maxWidth]="480"></app-truncate>
+  </div>
 
-  <div class="box" *ngIf="!error">
-    <div class="row">
-      <div class="col-sm">
-        <table class="table table-borderless table-striped">
-          <tbody>
-            <ng-container *ngIf="block && !isLoadingBlock; else skeletonRows">
-              <tr>
-                <td class="td-width" i18n="block.hash">Hash</td>
-                <td>&lrm;<a [routerLink]="['/block/' | relativeUrl, block.id]" title="{{ block.id }}">{{ block.id | shortenString : 13 }}</a> <app-clipboard [text]="block.id"></app-clipboard></td>
-              </tr>
-              <tr>
-                <td i18n="block.timestamp">Timestamp</td>
-                <td>
-                  <app-timestamp [customFormat]="'yyyy-MM-dd HH:mm:ss'" [unixTime]="block.timestamp" [precision]="1" minUnit="minute"></app-timestamp>
-                </td>
-              </tr>
-              <tr>
-                <td i18n="block.size">Size</td>
-                <td [innerHTML]="'&lrm;' + (block.size | bytes: 2)"></td>
-              </tr>
-              <tr *ngIf="auditAvailable">
-                <td><ng-container i18n="latest-blocks.health">Health</ng-container><a class="info-link" [routerLink]="['/docs/faq' | relativeUrl ]" fragment="what-is-block-health"><fa-icon [icon]="['fas', 'info-circle']" [fixedWidth]="true"></fa-icon></a></td>
-                <td>
-                  <span
-                    class="health-badge badge"
-                    [class.badge-success]="blockAudit?.matchRate >= 99"
-                    [class.badge-warning]="blockAudit?.matchRate >= 75 && blockAudit?.matchRate < 99"
-                    [class.badge-danger]="blockAudit?.matchRate < 75"
-                    *ngIf="blockAudit?.matchRate != null && blockAudit?.id === block.id; else nullHealth"
-                  >{{ blockAudit?.matchRate }}%</span>
-                  <ng-template #nullHealth>
-                    <ng-container *ngIf="!isLoadingOverview && blockAudit?.id === block.id; else loadingHealth">
-                      <span class="health-badge badge badge-secondary" i18n="unknown">Unknown</span>
-                    </ng-container>
-                  </ng-template>
-                  <ng-template #loadingHealth>
-                    <span class="skeleton-loader" style="max-width: 60px"></span>
-                  </ng-template>
-                </td>
-              </tr>
-            </ng-container>
-            <ng-template #skeletonRows>
-              <tr>
-                <td class="td-width" colspan="2"><span class="skeleton-loader"></span></td>
-              </tr>
-              <tr>
-                <td colspan="2"><span class="skeleton-loader"></span></td>
-              </tr>
-              <tr>
-                <td colspan="2"><span class="skeleton-loader"></span></td>
-              </tr>
-              <tr>
-                <td colspan="2"><span class="skeleton-loader"></span></td>
-              </tr>
-              <tr *ngIf="showAudit">
-                <td colspan="2"><span class="skeleton-loader"></span></td>
-              </tr>
-            </ng-template>
-            <ng-container *ngIf="isMobile || (webGlEnabled && !showAudit); then restOfTable;"></ng-container>
-          </tbody>
-        </table>
-      </div>
-      <div class="col-sm" [class.graph-col]="webGlEnabled && !showAudit">
-        <table class="table table-borderless table-striped" *ngIf="!isMobile && !(webGlEnabled && !showAudit)">
-          <tbody>
-            <ng-container *ngTemplateOutlet="restOfTable"></ng-container>
-          </tbody>
-        </table>
-        <div class="col-sm chart-container" *ngIf="webGlEnabled && !showAudit">
-          <app-block-overview-graph
-            #blockGraphActual
-            [isLoading]="!stateService.isBrowser || isLoadingOverview"
-            [resolution]="86"
-            [blockLimit]="stateService.blockVSize"
-            [orientation]="'top'"
-            [flip]="false"
-            [blockConversion]="blockConversion"
-            [showFilters]="true"
-            [excludeFilters]="['replacement']"
-            [relativeTime]="block?.timestamp"
-            (txClickEvent)="onTxClick($event)"
-          ></app-block-overview-graph>
-          <ng-container *ngTemplateOutlet="emptyBlockInfo"></ng-container>
+  @if (block && !isLoadingBlock && !error) {
+    <div class="summary">
+      <dl class="metrics" [class.wide-fees]="blockFees(block) >= 100000000">
+        <div>
+          <dt i18n="@@window600.users">User transactions</dt>
+          <dd>{{ (userTxCount(block) | number) ?? '—' }}</dd>
         </div>
+        <div>
+          <dt i18n>Block size</dt>
+          <dd>@if (block.size > 0) { {{ block.size | number }} <small>B</small> } @else { — }</dd>
+        </div>
+        <div>
+          <dt i18n="block.total-fees|Total fees in a block">Total fees</dt>
+          <dd>
+            @if (blockFees(block) !== null) {
+              {{ blockFees(block) | number }} <small>sat</small>
+            } @else { — }
+          </dd>
+        </div>
+        <div>
+          <dt i18n>Block fee rate</dt>
+          <dd>
+            @if (block.size > 0 && blockFees(block) !== null) {
+              @if (blockFees(block) > 0 && blockFees(block) / block.size < 0.000001) {
+                &lt;{{ 0.000001 | number:'1.6-6' }}
+              } @else {
+                {{ blockFees(block) / block.size | number:'1.0-6' }}
+              } <small>sat/B</small>
+            } @else { — }
+          </dd>
+        </div>
+      </dl>
+
+      <div class="overview">
+        <dl class="metadata">
+          <div>
+            <dt i18n="block.hash">Hash</dt>
+            <dd class="copyable">
+              <span dir="ltr" class="digest">{{ block.id.slice(0, 16) }}<wbr>{{ block.id.slice(16, 32) }}<wbr>{{ block.id.slice(32, 48) }}<wbr>{{ block.id.slice(48) }}</span>
+              <app-clipboard [text]="block.id" i18n-title title="Copy block hash"></app-clipboard>
+            </dd>
+          </div>
+          <div>
+            <dt i18n="block.timestamp">Timestamp</dt>
+            <dd>
+              @if (block.timestamp === 0) { {{ 0 | date:'yyyy-MM-dd HH:mm:ss ZZZZZ':(stateService.timezone$ | async) }} }
+              @else { <app-timestamp customFormat="yyyy-MM-dd HH:mm:ss ZZZZZ" [unixTime]="block.timestamp" [precision]="1"></app-timestamp> }
+            </dd>
+          </div>
+          <div>
+            <dt i18n>Mining pool</dt>
+            <dd class="pool">
+              @if (stateService.env.MINING_DASHBOARD && block.extras?.pool?.slug && block.extras.pool.slug !== 'unknown') {
+                <a [routerLink]="['/mining/pool' | relativeUrl, block.extras.pool.slug]">{{ block.extras.pool.name }}</a>
+              } @else {
+                {{ block.extras?.pool?.name || '—' }}
+              }
+              <span *ngIf="block.extras?.pool?.minerNames?.[1]">{{ block.extras.pool.minerNames[1] }}</span>
+              <button type="button" *ngIf="parentCoinbase(block)" class="auxpow" (click)="toggleShowDetails()"
+                [attr.aria-expanded]="showDetails" aria-controls="details" i18n>Merged mining · AuxPoW</button>
+            </dd>
+          </div>
+          @if (latestBlock && !block.stale && latestBlock.height >= block.height) {
+            <div class="depth">
+              <dt i18n="@@night.block.confirmations">Confirmations</dt>
+              <dd>
+                <strong>{{ latestBlock.height - block.height + 1 | number }}</strong>
+                <span i18n="@@night.block.tip">Latest block</span>
+                <a [routerLink]="['/block' | relativeUrl, latestBlock.id]">#{{ latestBlock.height }}</a>
+              </dd>
+            </div>
+          }
+          <div *ngIf="showPreviousBlocklink">
+            <dt><span i18n>Previous block</span> <bdi class="prior-height">#{{block.height - 1}}</bdi></dt>
+            <dd class="copyable">
+              <a [routerLink]="['/block/' | relativeUrl, block.previousblockhash]" dir="ltr" class="digest" [title]="block.previousblockhash">{{ block.previousblockhash | shortenString : 24 }}</a>
+              <app-clipboard [text]="block.previousblockhash" i18n-title title="Copy previous block hash"></app-clipboard>
+            </dd>
+          </div>
+          <div *ngIf="auditAvailable">
+            <dt i18n="latest-blocks.health">Health</dt>
+            <dd>{{ blockAudit?.matchRate != null && blockAudit.id === block.id ? blockAudit.matchRate + '%' : '—' }}</dd>
+          </div>
+        </dl>
+
+        <section class="sizes">
+          @if (userTxCount(block) === 0) {
+            <span class="muted" i18n="@@opcat.emptyBlock">No user transactions</span>
+          } @else if (!isLoadingOverview && !visualRows) {
+            <span class="muted" role="status" i18n="@@opcat.incompleteSummary">Transaction ranking unavailable</span>
+            <button type="button" class="details-toggle" (click)="reloadSummary$.next()" i18n>Retry</button>
+          } @else {
+            <div class="sizes-title">
+              <select class="rank-by" #ranking (keydown)="$event.stopPropagation()" [value]="rankBy" (change)="rankTransactions(ranking.value)"
+                i18n-aria-label="@@night.block.rank" aria-label="Rank transactions">
+                <option value="size" i18n="@@polish16.block.size">Size</option>
+                <option value="fee" i18n="@@polish16.block.fee">Fee</option>
+                <option value="rate" i18n="@@polish16.block.rate">Fee rate</option>
+                <option value="position" i18n="@@polish16.block.position">Block order</option>
+              </select>
+              <button type="button" class="rank-direction" [disabled]="isLoadingOverview" (click)="rankTransactions(rankBy, !ascending)"
+                [attr.aria-label]="ascending ? descendingLabel : ascendingLabel" [title]="ascending ? descendingLabel : ascendingLabel">
+                {{ ascending ? '↑' : '↓' }}
+              </button>
+              <button type="button" class="rank-download" (click)="downloadRanks()" [disabled]="isLoadingOverview || !results.matches.length"
+                aria-label="Export all matching user transactions" i18n-aria-label="@@polish16.block.csv"
+                title="Export all matching user transactions" i18n-title="@@polish16.block.csv">
+                <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 1v12m-5-5 5 5 5-5M2 13v4h16v-4"/></svg> CSV
+              </button>
+            </div>
+            @if (!isLoadingOverview && visualRows?.length) {
+              <div class="summary-search">
+                <input type="search" class="in-block-search" #query (input)="searchSummary(query.value)"
+                  [value]="txQuery" (keydown)="locateMatch($event)"
+                  autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"
+                  [attr.aria-invalid]="results.invalid || results.outside || null" [attr.aria-describedby]="results.invalid || results.outside ? 'record-help' : null"
+                  i18n-placeholder="@@polish16.block.search" placeholder="Transaction ID, #3 or #3–8"
+                  i18n-aria-label="@@polish16.block.search" aria-label="Transaction ID, #3 or #3–8">
+                @if (txQuery || rankScope !== 'all') {
+                  <button type="button" class="rank-reset" (click)="resetRanks();query.focus()"
+                    i18n-aria-label="@@polish16.block.clear" aria-label="Clear search and filters">×</button>
+                }
+              </div>
+              @if (!results.invalid && !results.outside && !results.system && (filtered.free || filtered.large || rankScope !== 'all')) {
+                <div class="rank-scopes">
+                  @if (filtered.free || rankScope === 'free') {
+                    <button type="button" class="rank-free" [attr.aria-pressed]="rankScope === 'free'" (click)="scopeRanks('free')">
+                      <span i18n="@@polish16.block.free">Zero fee</span> <b>{{filtered.free | number}}</b>
+                    </button>
+                  }
+                  @if (filtered.large || rankScope === 'large') {
+                    <button type="button" class="rank-large" [attr.aria-pressed]="rankScope === 'large'" (click)="scopeRanks('large')">
+                      ≥ 1,000 B <b>{{filtered.large | number}}</b>
+                    </button>
+                  }
+                </div>
+              }
+              @if ((txQuery.trim() || rankScope !== 'all') && results.matches.length) {
+                <div class="rank-total">
+                  <span i18n="@@polish16.block.total">All matches</span>
+                  <bdi>{{filtered.bytes | number}} B</bdi>
+                  <bdi>{{filtered.fees | number}} sat</bdi>
+                  <bdi><span i18n="@@polish16.block.weighted">Weighted rate</span>
+                    @if (filtered.fees && filtered.fees / filtered.bytes < 0.000001) { &lt;{{0.000001 | number:'1.6-6'}} }
+                    @else { {{filtered.fees / filtered.bytes | number:'1.0-6'}} } sat/B
+                  </bdi>
+                </div>
+              }
+            }
+            @if (isLoadingOverview) {
+              <span class="skeleton-loader" *ngFor="let item of [1,2,3,4]"></span>
+            } @else if (results.rangeError) {
+              <span class="no-tx-match muted" id="record-help" role="status" i18n="@@polish16.block.reverse">Use an ascending range, e.g. #3–8.</span>
+            } @else if (results.outside) {
+              <span class="no-tx-match muted" id="record-help" role="status"><span i18n="@@polish16.block.outside">User transactions in this block</span> #1–#{{visualRows.length}}</span>
+            } @else if (results.invalid) {
+              <span class="no-tx-match muted" id="record-help" role="status" i18n="@@polish.block.invalid">Enter up to 64 hexadecimal characters or a record number such as #3.</span>
+            } @else if (results.system) {
+              <button type="button" class="system-match" (click)="locateTransaction(results.system)">
+                <span i18n="@@opcat.systemRecord">System record #0</span> ↓
+              </button>
+            } @else if (rankScope !== 'all' && !results.matches.length) {
+              <button type="button" class="system-match clear-scope" (click)="scopeRanks('all')" i18n="@@polish16.block.scope">No match. Remove the fee or size filter.</button>
+            } @else if (txQuery && !results.matches.length) {
+              <span class="no-tx-match muted" role="status" i18n="@@night.block.noHash">No matching transaction in this block.</span>
+            } @else if (!largestTransactions.length) {
+              <span class="muted" i18n>Transaction sizes unavailable</span>
+            } @else {
+              @for (tx of largestTransactions; track tx.txid) {
+                <div class="rank-row">
+                  <button type="button" class="rank-jump" i18n-title="@@polish.block.jump" title="Locate in block records"
+                    (click)="locateTransaction(tx.txid)">
+                    <span class="sr-only" i18n="@@polish.block.jump">Locate in block records</span>
+                    #{{ tx.position }}<span aria-hidden="true">↓</span>
+                  </button>
+                  <a class="tx-link" [routerLink]="['/tx' | relativeUrl, tx.txid]" [title]="tx.txid">
+                    <span dir="ltr" class="digest" aria-hidden="true">{{ tx.label.start }}@if (tx.label.match) {<mark>{{ tx.label.match }}</mark>}{{ tx.label.end }}</span>
+                    <span class="sr-only">{{ tx.txid }}</span>
+                    <span class="bar" aria-hidden="true"><span [class.zero]="tx.value === 0"
+                      [style.width.%]="100 * tx.value / (rankMaximum || 1)"></span></span>
+                    <span class="rank-value">
+                      @if (tx.value > 0 && tx.value < 0.000001) { &lt;{{ 0.000001 | number:'1.6-6' }} }
+                      @else { {{ tx.value | number:'1.0-6' }} }
+                      {{ rankBy === 'rate' ? 'sat/B' : rankBy === 'fee' ? 'sat' : 'B' }}
+                    </span>
+                  </a>
+                </div>
+              }
+              @if (results.matches.length > rankLimit || txQuery || rankScope !== 'all') {
+                <div class="rank-pages" (keydown)="navigateRanks($event)">
+                  @if (lastRankOffset > rankLimit) {
+                    <button type="button" class="rank-first" [attr.aria-disabled]="!rankOffset" (click)="showRanks(0)"
+                      i18n-aria-label="@@polish16.block.first" aria-label="First matches">«</button>
+                  }
+                  @if (results.matches.length > rankLimit) {
+                    <button type="button" class="rank-prev" [attr.aria-disabled]="!rankOffset"
+                      i18n-aria-label="@@polish.block.prior" aria-label="Previous matches" (click)="showRanks(rankOffset - rankLimit)">‹</button>
+                  }
+                  <span role="status">{{ rankOffset + 1 }}–{{ rankOffset + largestTransactions.length }} / {{ results.matches.length | number }}</span>
+                  @if (results.matches.length > rankLimit) {
+                    <button type="button" class="rank-next" [attr.aria-disabled]="rankOffset + rankLimit >= results.matches.length"
+                      i18n-aria-label="@@polish.block.more" aria-label="Next matches" (click)="showRanks(rankOffset + rankLimit)">›</button>
+                  }
+                  @if (lastRankOffset > rankLimit) {
+                    <button type="button" class="rank-last" [attr.aria-disabled]="rankOffset === lastRankOffset" (click)="showRanks(lastRankOffset)"
+                      i18n-aria-label="@@polish16.block.last" aria-label="Last matches">»</button>
+                  }
+                </div>
+              }
+            }
+          }
+        </section>
+      </div>
+
+      <div [hidden]="!showDetails" id="details">
+        <dl class="metadata">
+          <div>
+            <dt>UTC</dt>
+            <dd class="copyable">
+              <time class="iso-time" [attr.datetime]="block.timestamp * 1000 | date:'yyyy-MM-ddTHH:mm:ssZZZZZ':'UTC'">{{block.timestamp * 1000 | date:'yyyy-MM-dd HH:mm:ss':'UTC'}}</time>
+              <app-clipboard [text]="block.timestamp * 1000 | date:'yyyy-MM-ddTHH:mm:ssZZZZZ':'UTC'" title="Copy UTC time" i18n-title="@@polish16.block.utc"></app-clipboard>
+            </dd>
+          </div>
+          <div>
+            <dt i18n="@@polish16.block.unix">Unix time (s)</dt>
+            <dd class="copyable"><bdi class="unix-seconds">{{block.timestamp}}</bdi><app-clipboard [text]="'' + block.timestamp" title="Copy Unix time" i18n-title="@@polish16.block.copyUnix"></app-clipboard></dd>
+          </div>
+          @if (block.size > 0 && blockFees(block) !== null) {
+            <div class="rate-basis">
+              <dt i18n="@@polish16.block.basis">Block rate basis</dt>
+              <dd>{{blockFees(block) | number}} sat ÷ {{block.size | number}} B · <span i18n="@@polish16.block.full">Includes block overhead</span></dd>
+            </div>
+          }
+          @if (parentCoinbase(block) || block.extras?.coinbaseRaw; as script) {
+            <div>
+              <dt *ngIf="parentCoinbase(block); else genericCoinbase" i18n>Parent coinbase script</dt>
+              <ng-template #genericCoinbase><dt i18n="@@opcat.rawScript">Raw script</dt></ng-template>
+              <dd class="copyable">
+                <span dir="ltr" class="digest">{{ script }}</span>
+                <app-clipboard [text]="script" i18n-title="@@opcat.copyScript" title="Copy script"></app-clipboard>
+              </dd>
+            </div>
+            @if (auxFields(script); as aux) {
+              <div class="aux-fields">
+                <dt i18n="@@night.block.aux">AuxPoW commitment</dt>
+                <dd>
+                  <div class="aux-terms">
+                    <span><b i18n="@@night.block.marker">Marker</b> fabe6d6d</span>
+                    <span><b i18n="@@night.block.tree">Tree size</b> <strong class="tree">{{ aux.size }}</strong></span>
+                    <span><b>Nonce</b> <strong class="nonce">{{ aux.nonce }}</strong></span>
+                  </div>
+                  <p class="copyable"><bdi class="digest root-bytes">{{ aux.root }}</bdi><app-clipboard [text]="aux.root" i18n-title="@@polish.block.root" title="Copy AuxPoW root"></app-clipboard></p>
+                  <small i18n="@@night.block.rawRoot">Root in script order. Parent proof not verified here.</small>
+                </dd>
+              </div>
+            }
+          }
+          <div>
+            <dt i18n="block.merkle-root">Merkle root</dt>
+            <dd class="copyable">
+              <span dir="ltr" class="digest">{{ block.merkle_root }}</span>
+              <app-clipboard [text]="block.merkle_root" i18n-title title="Copy Merkle root"></app-clipboard>
+            </dd>
+          </div>
+          <div>
+            <dt i18n="transaction.version">Version</dt>
+            <dd>{{ block.version | decimal2hex }}</dd>
+          </div>
+          <div>
+            <dt i18n="block.bits">Bits</dt>
+            <dd>{{ block.bits | decimal2hex }}</dd>
+          </div>
+          <div>
+            <dt i18n="block.nonce">Nonce</dt>
+            <dd>{{ block.nonce | decimal2hex }}</dd>
+          </div>
+          <div>
+            <dt i18n="block.difficulty">Difficulty</dt>
+            <dd>{{ block.difficulty }}</dd>
+          </div>
+          <div>
+            <dt i18n>Block header</dt>
+            <dd><a target="_blank" rel="noopener" href="{{ '/api/block/' | relativeUrl }}{{ block.id }}/header">
+              <span i18n>View hex</span> <fa-icon [icon]="['fas', 'external-link-alt']" [fixedWidth]="true"></fa-icon>
+            </a></dd>
+          </div>
+        </dl>
+        @if (showDetails && block.previousblockhash && block.merkle_root) {
+          <details class="hash-lens">
+            <summary i18n="@@night.sky.lens">3D hashes</summary>
+            <app-block-lens [block]="block"></app-block-lens>
+          </details>
+        }
+      </div>
+      <div class="toggle-btns">
+        <button *ngIf="webGlEnabled && auditAvailable" type="button" class="btn btn-sm btn-outline-primary"
+          [class.active]="auditModeEnabled" (click)="toggleAuditMode()" i18n="block.toggle-audit|Toggle Audit">Audit</button>
+        <button type="button" class="details-toggle" [attr.aria-expanded]="showDetails" aria-controls="details" (click)="toggleShowDetails()">
+          <span *ngIf="showDetails; else moreDetails" i18n>Hide details</span>
+          <ng-template #moreDetails><span i18n>Block details</span></ng-template>
+          <fa-icon [icon]="['fas', 'angle-right']" [fixedWidth]="true"></fa-icon>
+        </button>
+        @if (block.tx_count > 1 || visualOpen) {
+          <button type="button" class="visual-toggle" [attr.aria-expanded]="visualOpen"
+            aria-controls="transaction-visualization" (click)="toggleVisualization(!visualOpen)">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true">
+              <path d="M2 6h3v3H2zM7 1h3v8H7zM12 4h3v5h-3zM17 4h2v5h-2z"/>
+              <path fill="#ffc17c" d="M2 11h3v7H2zM7 11h3v5H7zM12 11h3v3h-3zM17 11h2v6h-2z"/>
+            </svg>
+            <span i18n="@@unified.block.visualize">Transaction visualization</span>
+            <fa-icon [icon]="['fas', 'angle-right']" [fixedWidth]="true"></fa-icon>
+          </button>
+        }
       </div>
     </div>
-  </div>
 
-  <ng-template #restOfTable>
-    <ng-container *ngIf="block && !isLoadingBlock; else loadingRest">
-      <tr *ngIf="block.extras?.medianFee != undefined">
-        <td class="td-width" i18n="block.median-fee">Median fee</td>
-        <td>~<app-fee-rate [fee]="block.extras?.totalFees" [weight]="(block.size || 1) * 4" rounding="1.2-2"></app-fee-rate>
-          <span class="fiat">
-            <app-fiat [blockConversion]="blockConversion" [value]="(block.extras?.totalFees / (block.size || 1)) * 140" digitsInfo="1.2-2"
-              i18n-ngbTooltip="Transaction fee tooltip" ngbTooltip="Based on an average transaction of 140 bytes"
-              placement="bottom"></app-fiat>
-          </span>
-        </td>
-      </tr>
-      <ng-template [ngIf]="fees !== undefined" [ngIfElse]="loadingFees">
-        <tr>
-          <td i18n="block.total-fees|Total fees in a block">Total fees</td>
-          <td *ngIf="network !== 'liquid' && network !== 'liquidtestnet'; else liquidTotalFees">
-            <app-amount [satoshis]="block.extras.totalFees" [noFiat]="true"></app-amount>
-            <span class="fiat">
-              <app-fiat [blockConversion]="blockConversion" [value]="block.extras.totalFees" digitsInfo="1.0-0"></app-fiat>
-            </span>
-          </td>
-          <ng-template #liquidTotalFees>
-            <td>
-              <app-amount [satoshis]="fees * 100000000" digitsInfo="1.2-2" [noFiat]="true"></app-amount>&nbsp; <app-fiat
-              [blockConversion]="blockConversion" [value]="fees * 100000000" digitsInfo="1.2-2"></app-fiat>
-            </td>
-          </ng-template>
-        </tr>
-        <tr *ngIf="network !== 'liquid' && network !== 'liquidtestnet'">
-          <td i18n="block.subsidy-and-fees|Total subsidy and fees in a block">Subsidy + fees</td>
-          <td>
-            <app-amount [satoshis]="block.extras.reward" [noFiat]="true"></app-amount>
-            <span class="fiat">
-              <app-fiat [blockConversion]="blockConversion" [value]="(blockSubsidy + fees) * 100000000" digitsInfo="1.0-0"></app-fiat>
-            </span>
-          </td>
-        </tr>
-      </ng-template>
-      <ng-template #loadingFees>
-        <tr>
-          <td i18n="block.total-fees|Total fees in a block">Total fees</td>
-          <td style="width: 75%;"><span class="skeleton-loader"></span></td>
-        </tr>
-        <tr *ngIf="network !== 'liquid' && network !== 'liquidtestnet'">
-          <td i18n="block.subsidy-and-fees|Total subsidy and fees in a block">Subsidy + fees</td>
-          <td><span class="skeleton-loader"></span></td>
-        </tr>
-      </ng-template>
-      <tr *ngIf="network !== 'liquid' && network !== 'liquidtestnet'">
-        <td i18n="block.miner">Miner</td>
-        <td *ngIf="stateService.env.MINING_DASHBOARD">
-          <a placement="bottom" [routerLink]="['/mining/pool' | relativeUrl, block.extras.pool.slug]" class="badge" style="color: #FFF;padding:0;">
-            <span class="miner-name" *ngIf="block.extras.pool.minerNames?.length > 1 && block.extras.pool.minerNames[1] != ''">
-              @if (block.extras.pool.minerNames[1].length > 16) {
-                {{ block.extras.pool.minerNames[1].slice(0, 15) }}…
-              } @else {
-                {{ block.extras.pool.minerNames[1] }}
-              }
-            </span>
-            <img class="pool-logo" [src]="'/resources/mining-pools/' + block.extras.pool.slug + '.svg'" onError="this.src = '/resources/mining-pools/default.svg'" [alt]="'Logo of ' + block.extras.pool.name + ' mining pool'">
-            {{ block.extras.pool.name }}
-          </a>
-        </td>
-        <td *ngIf="!stateService.env.MINING_DASHBOARD && stateService.env.BASE_MODULE === 'mempool'">
-          <span placement="bottom" class="badge"
-            [class]="block.extras.pool.slug === 'unknown' ? 'badge-secondary' : 'badge-primary'">
-            {{ block.extras.pool.name }}
-        </span>
-        </td>
-      </tr>
-    </ng-container>
-    <ng-template #loadingRest>
-      <tr>
-        <td class="td-width" colspan="2"><span class="skeleton-loader"></span></td>
-      </tr>
-      <tr>
-        <td colspan="2"><span class="skeleton-loader"></span></td>
-      </tr>
-      <tr>
-        <td colspan="2"><span class="skeleton-loader"></span></td>
-      </tr>
-      <tr>
-        <td colspan="2"><span class="skeleton-loader"></span></td>
-      </tr>
-      <tr *ngIf="network !== 'liquid' && network !== 'liquidtestnet'">
-        <td colspan="2"><span class="skeleton-loader"></span></td>
-      </tr>
-    </ng-template>
-  </ng-template>
+    @if (visualOpen) {
+      <section id="transaction-visualization" tabindex="-1" aria-label="Transaction visualization" i18n-aria-label="@@unified.block.visualize">
+        @if (block.tx_count === 1) {
+          <div class="visual-state" role="status" i18n="@@opcat.emptyBlock">No user transactions</div>
+        } @else if (isLoadingOverview) {
+          <div class="visual-state" role="status" i18n="@@unified.block.loading">Loading block transactions…</div>
+        } @else if (!visualRows?.length) {
+          <div class="visual-state" role="alert">
+            <span i18n="@@unified.block.missing">The block summary is incomplete. Visualization is unavailable.</span>
+            <button type="button" (click)="reloadSummary$.next()" i18n>Retry</button>
+          </div>
+        } @else if (visualSlot !== null && (visualSlot < 1 || visualSlot > visualRows.length)) {
+          <div class="visual-state" role="alert">
+            <span i18n="@@unified.block.invalid">The transaction position is invalid or outside this block.</span>
+            <button type="button" (click)="toggleVisualization(true)" i18n="@@unified.block.reset">View all user transactions</button>
+          </div>
+        } @else {
+          <app-block-visualization [block]="block" [rows]="visualRows" [slot]="visualSlot" [hasMap]="webGlEnabled && !showAudit"
+            (locate)="locateTransaction($event)" (mapChange)="showMap = $event">
+            @if (webGlEnabled && !showAudit && showMap) {
+              <div class="map-panel" id="block-map">
+                <div class="map-key">
+                  <h2 i18n>Block map</h2>
+                  <p i18n>Each square represents a transaction. Larger squares use more bytes. Select one to open the transaction.</p>
+                  <ng-container *ngIf="maxFeeRate > 0">
+                    <span i18n>Fee rate</span>
+                    <div class="fee-scale"></div>
+                    <div class="fee-labels"><span>0</span><span>{{ maxFeeRate | number:'1.0-6' }} sat/B</span></div>
+                  </ng-container>
+                </div>
+                <!-- Allow for gaps when the square layout packs large contracts together. -->
+                <app-block-overview-graph #blockGraphActual
+                  [isLoading]="isLoadingOverview" [resolution]="86" [blockLimit]="block.size * 2.25"
+                  orientation="top" [flip]="false" [blockConversion]="blockConversion" [overrideColors]="mapColor"
+                  [excludeFilters]="['replacement']" [relativeTime]="block.timestamp" (txClickEvent)="onTxClick($event)"
+                ></app-block-overview-graph>
+              </div>
+            }
+          </app-block-visualization>
+        }
+      </section>
+    }
+  } @else if (!error) {
+    <div class="summary placeholder-rows" aria-busy="true">
+      <span *ngFor="let row of [1,2,3,4,5]" class="skeleton-loader"></span>
+    </div>
+  }
 
   <ng-container *ngIf="showAudit">
     <span id="overview"></span>
@@ -233,7 +412,6 @@
             [blockLimit]="stateService.blockVSize" [orientation]="'top'" [flip]="false" [mirrorTxid]="hoverTx" [auditHighlighting]="showAudit"
             (txClickEvent)="onTxClick($event)" (txHoverEvent)="onTxHover($event)" [unavailable]="!isMobile && !showAudit"
             [showFilters]="true" [excludeFilters]="['replacement']" [relativeTime]="block?.timestamp"></app-block-overview-graph>
-          <ng-container *ngIf="!isMobile || mode !== 'actual'; else emptyBlockInfo"></ng-container>
         </div>
         <ng-container *ngIf="network !== 'liquid'">
           <ng-template [ngIf]="!isLoadingOverview" [ngIfElse]="loadingDetailsSkeletons">
@@ -248,7 +426,6 @@
             [blockLimit]="stateService.blockVSize" [orientation]="'top'" [flip]="false" [mirrorTxid]="hoverTx" mode="mined"  [auditHighlighting]="showAudit"
             (txClickEvent)="onTxClick($event)" (txHoverEvent)="onTxHover($event)" [unavailable]="isMobile && !showAudit"
             [showFilters]="true" [excludeFilters]="['replacement']" [relativeTime]="block?.timestamp"></app-block-overview-graph>
-          <ng-container *ngTemplateOutlet="emptyBlockInfo"></ng-container>
         </div>
         <ng-container *ngIf="network !== 'liquid'">
           <ng-template [ngIf]="!isLoadingOverview" [ngIfElse]="loadingDetailsSkeletons">
@@ -260,126 +437,64 @@
   </div>
 
   <ng-template [ngIf]="block && !isLoadingBlock && !error">
-    <div [hidden]="!showDetails" id="details">
-      <br>
-
-      <div class="box">
-        <div class="row">
-          <div class="col-sm">
-            <table class="table table-borderless table-striped">
-              <tbody>
-                <tr>
-                  <td class="td-width" i18n="transaction.version">Version</td>
-                  <td>{{ block.version | decimal2hex }} <span *ngIf="displayTaprootStatus() && hasTaproot(block.version)" class="badge badge-success ml-1" i18n="tx-features.tag.taproot|Taproot">Taproot</span></td>
-                </tr>
-                <tr *ngIf="network !== 'liquid' && network !== 'liquidtestnet'">
-                  <td i18n="block.bits">Bits</td>
-                  <td>{{ block.bits | decimal2hex }}</td>
-                </tr>
-                <tr>
-                  <td i18n="block.merkle-root">Merkle root</td>
-                  <td><p class="break-all">{{ block.merkle_root }}</p></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div class="col-sm" *ngIf="network !== 'liquid' && network !== 'liquidtestnet'">
-            <table class="table table-borderless table-striped">
-              <tbody>
-                <tr *ngIf="isMobile"></tr>
-                <tr>
-                  <td class="td-width" i18n="block.difficulty">Difficulty</td>
-                  <td>{{ block.difficulty }}</td>
-                </tr>
-                <tr>
-                  <td i18n="block.nonce">Nonce</td>
-                  <td>{{ block.nonce | decimal2hex }}</td>
-                </tr>
-                <tr>
-                  <td i18n="block.header">Block Header Hex</td>
-                  <td><a target="_blank" href="{{ network === '' ? '' : '/' + network }}/api/block/{{block.id}}/header"><fa-icon [icon]="['fas', 'external-link-alt']" [fixedWidth]="true"></fa-icon></a></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
+    @if (recordCount(block) === null) {
+      <div class="box" role="alert">
+        <span i18n="@@opcat.unknownBlockCount">Block record count unavailable.</span>
+        <button type="button" class="btn btn-sm btn-outline-primary mx-2" (click)="retry$.next()" i18n>Retry</button>
       </div>
-    </div>
-
-    <div class="text-right mt-3 toggle-btns">
-      <button
-        *ngIf="webGlEnabled && auditAvailable"
-        type="button"
-        class="btn btn-outline-info btn-sm btn-audit"
-        [class.active]="auditModeEnabled"
-        (click)="toggleAuditMode()"
-        i18n="block.toggle-audit|Toggle Audit"
-      >Audit</button>
-      <button
-        type="button"
-        class="btn btn-outline-info btn-sm btn-details"
-        [class.active]="showDetails"
-        (click)="toggleShowDetails()"
-        i18n="transaction.details|Transaction Details"
-      >Details</button>
-    </div>
-
-    @defer (on viewport) {
-      <app-block-transactions [paginationMaxSize]="paginationMaxSize" [block$]="block$" [txCount]="block.tx_count" [timestamp]="block.timestamp" [blockHash]="blockHash" [previousBlockHash]="block.previousblockhash" (blockReward)="updateBlockReward($event)"></app-block-transactions>
-    } @placeholder {
-      <div>
-        <div class="block-tx-title">
-          <h2 class="text-left">
-            <ng-container *ngTemplateOutlet="block.tx_count === 1 ? transactionsSingular : transactionsPlural; context: {$implicit: block.tx_count | number}"></ng-container>
-            <ng-template #transactionsSingular let-i i18n="shared.transaction-count.singular">{{ i }} transaction</ng-template>
-            <ng-template #transactionsPlural let-i i18n="shared.transaction-count.plural">{{ i }} transactions</ng-template>
-          </h2>
-          <ngb-pagination class="pagination-container float-right" [disabled]="true" [collectionSize]="block.tx_count" [rotate]="true" [pageSize]="stateService.env.ITEMS_PER_PAGE" [maxSize]="paginationMaxSize" [boundaryLinks]="true" [ellipses]="false"></ngb-pagination>
-        </div>
-        <div class="clearfix"></div>
-        <div class="tx-skeleton">
-
-          <div class="header-bg box">
-            <span class="skeleton-loader"></span>
+    } @else {
+      @defer (when visualTarget || currentQueryParams?.join != null || currentQueryParams?.spend || currentQueryParams?.data; on viewport) {
+        <app-block-transactions [visualTarget]="visualTarget" (retryOrder)="retry$.next()" [order]="strippedTransactions" [height]="block.height" [paginationMaxSize]="paginationMaxSize" [block$]="block$" [txCount]="block.tx_count" [timestamp]="block.timestamp" [blockHash]="blockHash"></app-block-transactions>
+      } @placeholder {
+        <div>
+          <div class="block-tx-title">
+            <div>
+              <h2 class="text-left"><span i18n="@@opcat.blockRecords">Block records</span> · {{ (block.tx_count | number) ?? '—' }}</h2>
+              @if (block.tx_count > 0) {
+                <small class="text-muted" i18n="@@opcat.recordsNote">Includes system record #0, excluded from the user transaction count.</small>
+              }
+            </div>
+            <ngb-pagination *ngIf="block.tx_count > stateService.env.ITEMS_PER_PAGE" class="pagination-container float-right" [disabled]="true" [collectionSize]="block.tx_count" [rotate]="true" [pageSize]="stateService.env.ITEMS_PER_PAGE" [maxSize]="paginationMaxSize" [boundaryLinks]="true" [ellipses]="false"></ngb-pagination>
           </div>
-          <div class="header-bg box">
-            <div class="row">
-              <div class="col-sm">
-                <span class="skeleton-loader"></span>
-              </div>
-              <div class="col-sm">
-                <span class="skeleton-loader"></span>
-                <span class="skeleton-loader"></span>
-                <span class="skeleton-loader"></span>
+          <div class="clearfix"></div>
+          <div class="tx-skeleton">
+
+            <div class="header-bg box">
+              <span class="skeleton-loader"></span>
+            </div>
+            <div class="header-bg box">
+              <div class="row">
+                <div class="col-sm">
+                  <span class="skeleton-loader"></span>
+                </div>
+                <div class="col-sm">
+                  <span class="skeleton-loader"></span>
+                  <span class="skeleton-loader"></span>
+                  <span class="skeleton-loader"></span>
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
+      }
     }
-
     <div class="clearfix"></div>
     <br>
   </ng-template>
   <ng-template [ngIf]="error">
-    <app-http-error [error]="error">
-      <span i18n="block.error.loading-block-data">Error loading block data.</span>
+    <app-http-error role="alert" [error]="error === 'invalid-block' || error === 'block-timeout' ? null : error">
+      @if (error === 'block-timeout') {
+        <span i18n="@@polish16.block.timeout">Block request timed out. Try again.</span>
+      } @else if (error === 'invalid-block') {
+        <span i18n="@@opcat.invalidBlock">Couldn’t verify the requested block. Check the height or hash and try again.</span>
+      } @else {
+        <span i18n="block.error.loading-block-data">Error loading block data.</span>
+      }
     </app-http-error>
+    <button type="button" class="btn btn-outline-primary" (click)="retry$.next()" i18n>Retry</button>
   </ng-template>
 
 </div>
-
-<ng-template #emptyBlockInfo>
-  <a
-    *ngIf="network === '' && block && block.height > 100000 && block.tx_count <= 1"
-    class="info-bubble-link badge badge-primary"
-    [routerLink]="['/docs/faq/' | relativeUrl]"
-    fragment="why-empty-blocks"
-  >
-    <fa-icon [icon]="['fas', 'info-circle']" [fixedWidth]="true"></fa-icon>
-    <span i18n="block.empty-block-explanation">Why is this block empty?</span>
-  </a>
-</ng-template>
 
 <ng-template #expectedDetails>
   <table *ngIf="block && blockAudit && blockAudit.expectedFees != null" class="table table-borderless table-striped audit-details-table">
@@ -427,7 +542,7 @@
         </td>
       </tr>
       <tr>
-        <td i18n="mempool-block.transactions">Transactions</td>
+        <td i18n="@@opcat.blockRecords">Block records</td>
         <td>
           {{ block.tx_count }}
           <span *ngIf="blockAudit.txDelta" class="difference" [class.positive]="blockAudit.txDelta <= 0" [class.negative]="blockAudit.txDelta > 0">

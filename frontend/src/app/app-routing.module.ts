@@ -15,16 +15,15 @@ const browserWindow = window || {};
 // @ts-ignore
 const browserWindowEnv = browserWindow.__env || {};
 
+// Match only the explorer's final fallback. All valid deep links keep their own routes.
+const explorerNotFound = !browserWindowEnv.customize && browserWindowEnv.BASE_MODULE !== 'liquid' && !window['isMempoolSpaceBuild']
+  ? { loadComponent: () => import('@components/page-not-found/page-not-found.component').then(m => m.PageNotFoundComponent) }
+  : null;
+
 let routes: Routes = [
   {
     path: 'testnet',
     children: [
-      {
-        path: '',
-        pathMatch: 'full',
-        loadChildren: () => import('@app/bitcoin-graphs.module').then(m => m.BitcoinGraphsModule),
-        data: { preload: true },
-      },
       {
         path: '',
         loadChildren: () => import('@app/master-page.module').then(m => m.MasterPageModule),
@@ -46,23 +45,16 @@ let routes: Routes = [
       {
         path: '',
         loadChildren: () => import('@app/bitcoin-graphs.module').then(m => m.BitcoinGraphsModule),
-        data: { preload: true },
       },
       {
         path: '**',
-        redirectTo: '/testnet'
+        ...(explorerNotFound || { redirectTo: '/testnet' })
       },
     ]
   },
   {
     path: 'testnet4',
     children: [
-      {
-        path: '',
-        pathMatch: 'full',
-        loadChildren: () => import('@app/bitcoin-graphs.module').then(m => m.BitcoinGraphsModule),
-        data: { preload: true },
-      },
       {
         path: '',
         loadChildren: () => import('@app/master-page.module').then(m => m.MasterPageModule),
@@ -84,7 +76,6 @@ let routes: Routes = [
       {
         path: '',
         loadChildren: () => import('@app/bitcoin-graphs.module').then(m => m.BitcoinGraphsModule),
-        data: { preload: true },
       },
       {
         path: '**',
@@ -99,12 +90,6 @@ let routes: Routes = [
         path: 'mining/blocks',
         redirectTo: 'blocks',
         pathMatch: 'full'
-      },
-      {
-        path: '',
-        pathMatch: 'full',
-        loadChildren: () => import('@app/bitcoin-graphs.module').then(m => m.BitcoinGraphsModule),
-        data: { preload: true },
       },
       {
         path: '',
@@ -127,19 +112,12 @@ let routes: Routes = [
       {
         path: '',
         loadChildren: () => import('@app/bitcoin-graphs.module').then(m => m.BitcoinGraphsModule),
-        data: { preload: true },
       },
       {
         path: '**',
         redirectTo: '/signet'
       },
     ]
-  },
-  {
-    path: '',
-    pathMatch: 'full',
-    loadChildren: () => import('@app/bitcoin-graphs.module').then(m => m.BitcoinGraphsModule),
-    data: { preload: true },
   },
   {
     path: 'tx',
@@ -213,7 +191,6 @@ let routes: Routes = [
   {
     path: '',
     loadChildren: () => import('@app/bitcoin-graphs.module').then(m => m.BitcoinGraphsModule),
-    data: { preload: true },
   },
 ];
 
@@ -305,7 +282,7 @@ if (browserWindowEnv && browserWindowEnv.BASE_MODULE === 'liquid') {
 if (!window['isMempoolSpaceBuild']) {
   routes.push({
     path: '**',
-    redirectTo: ''
+    ...(explorerNotFound || { redirectTo: '' })
   });
 }
 

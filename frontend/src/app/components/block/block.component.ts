@@ -1,9 +1,17 @@
+import { saveCsv } from './save-csv';
+import { RankedRecord, RankScope, rankSummary, rankedRecords, recordSearch, visibleId } from './record-ranking';
+import { blockFees, recordCount, userTxCount } from '@app/shared/block-count';
+import { blockOrder } from '@app/shared/block-records';
+import { blockId, requestedBlock } from '@app/shared/block-feed';
+import { checkedRows } from '@app/dashboard/block-cut';
+import { HttpErrorResponse } from '@angular/common/http';
+import { parentCoinbase } from '@app/shared/parent-coinbase';
 import { Component, OnInit, OnDestroy, ViewChildren, QueryList, ChangeDetectorRef } from '@angular/core';
 import { Location } from '@angular/common';
-import { ActivatedRoute, ParamMap, Params, Router } from '@angular/router';
+import { ActivatedRoute, NavigationEnd, Params, Router } from '@angular/router';
 import { ElectrsApiService } from '@app/services/electrs-api.service';
-import { switchMap, tap, throttleTime, catchError, map, shareReplay, startWith, filter, take } from 'rxjs/operators';
-import { Observable, of, Subscription, asyncScheduler, EMPTY, combineLatest, forkJoin } from 'rxjs';
+import { switchMap, tap, catchError, map, shareReplay, startWith, filter, timeout } from 'rxjs/operators';
+import { Observable, of, Subscription, Subject, EMPTY, combineLatest, forkJoin } from 'rxjs';
 import { StateService } from '@app/services/state.service';
 import { SeoService } from '@app/services/seo.service';
 import { WebsocketService } from '@app/services/websocket.service';
@@ -16,7 +24,7 @@ import { seoDescriptionNetwork } from '@app/shared/common.utils';
 import { PriceService, Price } from '@app/services/price.service';
 import { CacheService } from '@app/services/cache.service';
 import { ServicesApiServices } from '@app/services/services-api.service';
-import { PreloadService } from '@app/services/preload.service';
+import { hexToColor, mix } from '@components/block-overview-graph/utils';
 import { identifyPrioritizedTransactions } from '@app/shared/transaction.utils';
 
 @Component({
@@ -33,6 +41,22 @@ import { identifyPrioritizedTransactions } from '@app/shared/transaction.utils';
   `],
 })
 export class BlockComponent implements OnInit, OnDestroy {
+  readonly parentCoinbase = parentCoinbase;
+  readonly userTxCount = userTxCount;
+  readonly blockFees = blockFees;
+  readonly recordCount = recordCount;
+
+  // Display the bytes as serialized. This does not verify the parent chain.
+  auxFields(script: string): {root: string; size: number; nonce: number} | null {
+    if (script.length % 2 || !/^[a-f0-9]+$/i.test(script)) {return null;}
+    const index = script.toLowerCase().indexOf('fabe6d6d');
+    if (index < 0 || index % 2 || script.length < index + 88) {return null;}
+    const littleEndian = (offset: number): number =>
+      parseInt(script.slice(index + offset, index + offset + 8).match(/../g).reverse().join(''), 16);
+    const size = littleEndian(72);
+    if (!size || (size & (size - 1))) {return null;}
+    return { root: script.slice(index + 8, index + 72), size, nonce: littleEndian(80) };
+  }
   network = '';
   block: BlockExtended;
   blockAudit: BlockAudit = undefined;
@@ -48,14 +72,151 @@ export class BlockComponent implements OnInit, OnDestroy {
   accelerations: Acceleration[];
   overviewTransitionDirection: string;
   isLoadingOverview = true;
-  error: any;
-  blockSubsidy: number;
-  fees: number;
-  block$: Observable<any>;
+  error: HttpErrorResponse | 'invalid-block' | 'block-timeout' | null;
+  rankBy = 'size';
+  ascending = false;
+  rankMaximum = 0;
+  rankScope: RankScope = 'all';
+  filtered = rankSummary([], [], 'all');
+  readonly reloadSummary$ = new Subject<void>();
+  readonly ascendingLabel = $localize`:@@polish16.block.ascending:Sort ascending`;
+  readonly descendingLabel = $localize`:@@polish16.block.descending:Sort descending`;
+  get lastRankOffset(): number {
+    return Math.max(0, Math.floor((this.results.matches.length - 1) / this.rankLimit) * this.rankLimit);
+  }
+  private ranked: RankedRecord[] = [];
+  results: ReturnType<typeof recordSearch> = { matches: [] };
+  largestTransactions: (RankedRecord & { label: ReturnType<typeof visibleId> })[] = [];
+  txQuery = '';
+  rankOffset = 0;
+  readonly rankLimit = 4;
+
+  searchSummary(value: string): void {
+    this.txQuery = value;
+    const found = recordSearch(this.ranked, this.strippedTransactions?.[0]?.txid, value);
+    this.filtered = rankSummary(found.matches, this.visualRows ?? [], this.rankScope);
+    this.results = { ...found, matches: this.filtered.selected };
+    this.showRanks(0);
+  }
+
+  scopeRanks(scope: RankScope): void {
+    this.rankScope = this.rankScope === scope ? 'all' : scope;
+    this.searchSummary(this.txQuery);
+  }
+
+  resetRanks(): void {
+    this.rankScope = 'all';
+    this.searchSummary('');
+  }
+
+  rankTransactions(by: string, ascending = by === 'position'): void {
+    this.ascending = ascending;
+    this.rankBy = by;
+    this.ranked = rankedRecords(this.visualRows ?? [], by, ascending);
+    this.rankMaximum = this.ranked.reduce((max, row) => Math.max(max, row.value), 0);
+    this.searchSummary(this.txQuery);
+  }
+
+  navigateRanks(event: KeyboardEvent): void {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) { return; }
+    const next = event.key === 'End' ? this.lastRankOffset : event.key === 'Home' ? 0 :
+      event.key === 'ArrowRight' ? this.rankOffset + this.rankLimit :
+      event.key === 'ArrowLeft' ? this.rankOffset - this.rankLimit : null;
+    if (next === null) { return; }
+    event.preventDefault();
+    event.stopPropagation();
+    this.showRanks(next);
+  }
+
+  downloadRanks(): void {
+    if (!this.visualRows || !this.results.matches.length) { return; }
+    const network = this.stateService.isAnyTestnet() ? 'testnet' : 'mainnet';
+    saveCsv('opcat-' + network + '-' + this.block.height + '-users.csv', [
+      ['network', 'height', 'block', 'record', 'txid', 'bytes', 'fee_sat', 'sat_per_byte'],
+      ...this.results.matches.map(row => {
+        const tx = this.visualRows[row.position - 1];
+        return [network, this.block.height, this.block.id, row.position, row.txid, tx.vsize, tx.fee, tx.fee / tx.vsize];
+      })
+    ]);
+  }
+
+  showRanks(offset: number): void {
+    const { matches, hash } = this.results;
+    if (offset < 0 || (offset && offset >= matches.length)) { return; }
+    this.rankOffset = offset;
+    this.largestTransactions = matches.slice(offset, offset + this.rankLimit)
+      .map(row => ({ ...row, label: visibleId(row.txid, hash) }));
+  }
+
+  locateMatch(event: KeyboardEvent): void {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
+    if (event.key === 'Escape' && (this.txQuery || this.rankScope !== 'all')) {
+      event.preventDefault();
+      this.resetRanks();
+      return;
+    }
+    if (event.key !== 'Enter' || !this.txQuery.trim()) { return; }
+    const { system, matches } = this.results;
+    if (system || matches.length === 1) {
+      event.preventDefault();
+      this.locateTransaction(system ?? matches[0].txid);
+    }
+  }
+  visualOpen = false;
+  visualRows: TransactionStripped[] | null = null;
+  visualSlot: number | null = null;
+  visualTarget: { txid: string } | null = null;
+  showMap = false;
+
+  toggleVisualization(open: boolean): void {
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {
+        view: open ? 'split' : this.showAudit ? this.mode : null,
+        slot: null,
+      },
+      queryParamsHandling: 'merge',
+    });
+  }
+
+  private revealVisualization(): void {
+    // Wait for both the route scroll restoration and the loaded block's summary.
+    if (!this.visualOpen || this.isLoadingOverview || !this.stateService.isBrowser) { return; }
+    const hash = this.blockHash;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (hash !== this.blockHash || !this.visualOpen || this.visualTarget) { return; }
+      const section = document.getElementById('transaction-visualization');
+      section?.scrollIntoView({ block: 'start' });
+      section?.focus({ preventScroll: true });
+    }));
+  }
+
+  locateTransaction(txid: string): void {
+    const index = this.strippedTransactions?.findIndex(tx => tx.txid === txid) ?? -1;
+    if (index < 0) { return; }
+    // Use the verified list, whose position zero is the system record.
+    const page = 1 + Math.floor(index / this.stateService.env.ITEMS_PER_PAGE);
+    this.visualTarget = { txid };
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { page, spend: null, data: null, join: null },
+      queryParamsHandling: 'merge',
+    });
+  }
+
+  block$: Observable<BlockExtended>;
+  readonly retry$ = new Subject<void>();
+  private readonly lowFee = hexToColor('b2ceff');
+  private readonly highFee = hexToColor('2253cf');
+  maxFeeRate = 0;
+  readonly mapColor = (tx: TransactionStripped): ReturnType<typeof mix> => {
+    const rate = tx.vsize > 0 && tx.fee > 0 ? tx.fee / tx.vsize : 0;
+    return mix(this.lowFee, this.highFee, this.maxFeeRate ? rate / this.maxFeeRate : 0);
+  };
   showDetails = false;
-  showPreviousBlocklink = true;
-  showNextBlocklink = true;
-  overviewError: any = null;
+  showPreviousBlocklink = false;
+  showNextBlocklink = false;
+  overviewError: unknown = null;
   webGlEnabled = true;
   auditParamEnabled: boolean = false;
   auditSupported: boolean = this.stateService.env.AUDIT && this.stateService.env.BASE_MODULE === 'mempool' && this.stateService.env.MINING_DASHBOARD === true;
@@ -103,7 +264,6 @@ export class BlockComponent implements OnInit, OnDestroy {
     private cacheService: CacheService,
     private servicesApiService: ServicesApiServices,
     private cd: ChangeDetectorRef,
-    private preloadService: PreloadService,
   ) {
     this.webGlEnabled = this.stateService.isBrowser && detectWebGL();
   }
@@ -143,13 +303,8 @@ export class BlockComponent implements OnInit, OnDestroy {
 
         for (const block of blocks) {
           if (block.id === this.blockHash) {
-            this.block = block;
-            if (block.extras) {
-              block.extras.minFee = this.getMinBlockFee(block);
-              block.extras.maxFee = this.getMaxBlockFee(block);
-              if (block?.extras?.reward != undefined) {
-                this.fees = block.extras.reward / 100000000 - this.blockSubsidy;
-              }
+            if (block.height === this.blockHeight && (!block.height || block.previousblockhash === this.block?.previousblockhash)) {
+              this.block = this.displayBlock(block);
             }
           } else if (block.height === this.block?.height) {
             this.block.stale = true;
@@ -158,103 +313,79 @@ export class BlockComponent implements OnInit, OnDestroy {
         }
       });
 
-    this.block$ = this.route.paramMap.pipe(
-      switchMap((params: ParamMap) => {
+    this.block$ = combineLatest([this.route.paramMap, this.retry$.pipe(startWith(undefined))]).pipe(
+      switchMap(([params]) => {
         const blockHash: string = params.get('id') || '';
         this.block = undefined;
         this.error = undefined;
-        this.fees = undefined;
+        this.blockHeight = undefined;
+        this.blockHash = undefined;
+        this.ranked = [];
+        this.results = { matches: [] };
+        this.largestTransactions = [];
+        this.txQuery = '';
+        this.rankScope = 'all';
+        this.rankOffset = 0;
+        this.showMap = false;
+        this.visualRows = null;
+        this.visualTarget = null;
+        this.isLoadingOverview = true;
+        this.strippedTransactions = undefined;
+        this.blockAudit = undefined;
+        this.accelerations = undefined;
         this.oobFees = 0;
 
-        if (history.state.data && history.state.data.blockHeight) {
-          this.blockHeight = history.state.data.blockHeight;
-          this.updateAuditAvailableFromBlockHeight(this.blockHeight);
-        }
-
-        let isBlockHeight = false;
-        if (/^[0-9]+$/.test(blockHash)) {
-          isBlockHeight = true;
-          this.stateService.markBlock$.next({ blockHeight: parseInt(blockHash, 10)});
+        this.isLoadingBlock = true;
+        this.seoService.clearSoft404();
+        this.seoService.resetTitle();
+        this.seoService.resetDescription();
+        const isHeight = /^\d{1,10}$/.test(blockHash);
+        const height = isHeight ? Number(blockHash) : undefined;
+        const id = blockId(blockHash);
+        if (isHeight) {
+          this.blockHeight = height;
+          this.stateService.markBlock$.next({ blockHeight: this.blockHeight });
         } else {
-          this.blockHash = blockHash;
+          this.stateService.markBlock$.next({});
         }
         document.body.scrollTo(0, 0);
 
-        if (history.state.data && history.state.data.block) {
-          this.blockHeight = history.state.data.block.height;
-          this.updateAuditAvailableFromBlockHeight(this.blockHeight);
-          return of(history.state.data.block);
-        } else {
-          this.isLoadingBlock = true;
-          this.isLoadingOverview = true;
-          this.strippedTransactions = undefined;
-          this.blockAudit = undefined;
-          this.accelerations = undefined;
-
-          let blockInCache: BlockExtended;
-          if (isBlockHeight) {
-            blockInCache = this.latestBlocks.find((block) => block.height === parseInt(blockHash, 10));
-            if (blockInCache) {
-              return of(blockInCache);
-            }
-            return this.electrsApiService.getBlockHashFromHeight$(parseInt(blockHash, 10))
-              .pipe(
-                switchMap((hash) => {
-                  this.blockHash = hash;
-                  this.location.replaceState(
-                    this.router.createUrlTree([(this.network ? '/' + this.network : '') + '/block/', hash]).toString()
-                  );
-                  this.seoService.updateCanonical(this.location.path());
-                  return this.apiService.getBlock$(hash).pipe(
-                    catchError((err) => {
-                      this.error = err;
-                      this.isLoadingBlock = false;
-                      this.isLoadingOverview = false;
-                      this.seoService.logSoft404();
-                      return EMPTY;
-                    })
-                  );
-                }),
-                catchError((err) => {
-                  this.error = err;
-                  this.isLoadingBlock = false;
-                  this.isLoadingOverview = false;
-                  this.seoService.logSoft404();
-                  return EMPTY;
-                }),
-              );
-          }
-
-          blockInCache = this.latestBlocks.find((block) => block.id === this.blockHash);
-          if (blockInCache) {
-            return of(blockInCache);
-          }
-
-          return this.apiService.getBlock$(blockHash).pipe(
-            catchError((err) => {
-              this.error = err;
-              this.isLoadingBlock = false;
-              this.isLoadingOverview = false;
-              this.seoService.logSoft404();
-              return EMPTY;
-            })
-          );
+        const cached = this.latestBlocks.find(block => isHeight ? block.height === height : block.id === id);
+        if (cached && recordCount(cached) !== null) {
+          return of(cached);
         }
+        const linkedBlock = id && requestedBlock(history.state?.data?.block, id);
+        if (linkedBlock && recordCount(linkedBlock) !== null) { return of(linkedBlock); }
+
+        const hash$ = isHeight ? this.electrsApiService.getBlockHashFromHeight$(height) : of(id);
+        return hash$.pipe(
+          switchMap(value => {
+            const hash = blockId(value);
+            if (!hash) { return of(null); }
+            return this.apiService.getBlock$(hash).pipe(map(row => requestedBlock(row, hash, height)));
+          }),
+          timeout(15000),
+          map(block => {
+            if (!block) { throw new Error('Invalid block response'); }
+            return block;
+          }),
+          catchError(err => {
+            this.error = err instanceof HttpErrorResponse ? err : err?.name === 'TimeoutError' ? 'block-timeout' : 'invalid-block';
+            this.isLoadingBlock = false;
+            this.isLoadingOverview = false;
+            if (err.status === 404) {
+              this.seoService.logSoft404();
+            }
+            return EMPTY;
+          })
+        );
       }),
       tap((block: BlockExtended) => {
-        if (block.previousblockhash) {
-          this.preloadService.block$.next(block.previousblockhash);
-          if (this.auditSupported) {
-            this.preloadService.blockAudit$.next(block.previousblockhash);
-          }
-        }
+        this.seoService.updateCanonical(this.relativeUrlPipe.transform('/block/' + block.id));
         this.updateAuditAvailableFromBlockHeight(block.height);
-        this.block = block;
-        if (block.extras) {
-          block.extras.minFee = this.getMinBlockFee(block);
-          block.extras.maxFee = this.getMaxBlockFee(block);
-        }
+        this.block = this.displayBlock(block);
         this.blockHeight = block.height;
+        this.blockHash = block.id;
         this.lastBlockHeight = this.blockHeight;
         this.nextBlockHeight = block.height + 1;
         this.setNextAndPreviousBlockLink();
@@ -263,13 +394,9 @@ export class BlockComponent implements OnInit, OnDestroy {
         if( this.stateService.network === 'liquid' || this.stateService.network === 'liquidtestnet' ) {
           this.seoService.setDescription($localize`:@@meta.description.liquid.block:See size, weight, fee range, included transactions, and more for Liquid${seoDescriptionNetwork(this.stateService.network)} block ${block.height}:BLOCK_HEIGHT: (${block.id}:BLOCK_ID:).`);
         } else {
-          this.seoService.setDescription($localize`:@@meta.description.bitcoin.block:See size, weight, fee range, included transactions, audit (expected v actual), and more for Bitcoin${seoDescriptionNetwork(this.stateService.network)} block ${block.height}:BLOCK_HEIGHT: (${block.id}:BLOCK_ID:).`);
+          this.seoService.setDescription($localize`Explore transactions, mining pool data and fees for OP_CAT Layer block ${block.height}.`);
         }
         this.isLoadingBlock = false;
-        this.setBlockSubsidy();
-        if (block?.extras?.reward !== undefined) {
-          this.fees = block.extras.reward / 100000000 - this.blockSubsidy;
-        }
         this.stateService.markBlock$.next({ blockHeight: this.blockHeight });
         this.isLoadingOverview = true;
         this.overviewError = null;
@@ -281,15 +408,18 @@ export class BlockComponent implements OnInit, OnDestroy {
           this.loadedCacheBlock(cachedBlock);
         }
       }),
-      throttleTime(300, asyncScheduler, { leading: true, trailing: true }),
       shareReplay({ bufferSize: 1, refCount: true })
     );
 
     this.overviewSubscription = this.block$.pipe(
+      switchMap(block => this.reloadSummary$.pipe(startWith(undefined), map(() => block))),
       switchMap((block) => {
+        this.isLoadingOverview = true;
+        this.overviewError = null;
         return forkJoin([
           this.apiService.getStrippedBlockTransactions$(block.id)
             .pipe(
+              timeout(12000),
               catchError((err) => {
                 this.overviewError = err;
                 return of(null);
@@ -297,24 +427,28 @@ export class BlockComponent implements OnInit, OnDestroy {
             ),
           !this.isAuditAvailableFromBlockHeight(block.height) ? of(null) : this.apiService.getBlockAudit$(block.id)
             .pipe(
+              timeout(12000),
               catchError((err) => {
                 this.overviewError = err;
                 return of(null);
               })
             )
-        ]);
+        ]).pipe(map(([transactions, blockAudit]) => ({ block, transactions, blockAudit })));
       })
     )
-    .subscribe(([transactions, blockAudit]) => {
-      if (transactions) {
-        this.strippedTransactions = transactions;
-      } else {
-        this.strippedTransactions = [];
-      }
+    .subscribe(({ block, transactions, blockAudit }) => {
+      // A new route can be waiting on its block header when an older summary arrives.
+      if (block.id !== this.blockHash || !this.block) { return; }
+      this.strippedTransactions = blockOrder(transactions, block.tx_count);
+      this.visualRows = checkedRows(this.strippedTransactions, block.tx_count);
+      this.maxFeeRate = this.strippedTransactions.reduce((max, tx) =>
+        tx.vsize > 0 ? Math.max(max, tx.fee / tx.vsize) : max, 0);
+      this.rankTransactions(this.rankBy, this.ascending);
       this.blockAudit = blockAudit;
 
       this.setupBlockAudit();
       this.isLoadingOverview = false;
+      this.revealVisualization();
     });
 
     this.accelerationsSubscription = this.block$.pipe(
@@ -365,6 +499,16 @@ export class BlockComponent implements OnInit, OnDestroy {
 
     this.queryParamsSubscription = this.route.queryParams.subscribe((params) => {
       this.currentQueryParams = params;
+      const open = params.view === 'split';
+      const slot = params.slot === undefined ? null :
+        typeof params.slot === 'string' && /^[1-9]\d{0,8}$/.test(params.slot) ? Number(params.slot) : 0;
+      if (open !== this.visualOpen || this.visualSlot !== slot) {
+        this.showMap = false;
+        this.visualTarget = null;
+        this.visualOpen = open;
+        this.visualSlot = slot;
+        this.revealVisualization();
+      }
       if (params.showDetails === 'true') {
         this.showDetails = true;
       } else {
@@ -378,13 +522,25 @@ export class BlockComponent implements OnInit, OnDestroy {
       this.setupBlockGraphs();
     });
 
+    // NavigationEnd also sets a default link. A synchronous cache hit or a
+    // pagination change must keep the resolved block ID in the share link.
+    this.queryParamsSubscription.add(this.router.events.subscribe(event => {
+      if (event instanceof NavigationEnd && this.block) {
+        this.seoService.updateCanonical(this.relativeUrlPipe.transform('/block/' + this.block.id));
+      }
+    }));
+
     this.keyNavigationSubscription = this.stateService.keyNavigation$.subscribe((event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing || !this.block) { return; }
+      if (event.target instanceof Element && event.target.closest(
+        '#transaction-visualization, app-block-lens, app-block-transactions, .sizes, select, [contenteditable="true"]'
+      )) { return; }
       const prevKey = this.timeLtr ? 'ArrowLeft' : 'ArrowRight';
       const nextKey = this.timeLtr ? 'ArrowRight' : 'ArrowLeft';
       if (this.showPreviousBlocklink && event.key === prevKey && this.nextBlockHeight - 2 >= 0) {
         this.navigateToPreviousBlock();
       }
-      if (event.key === nextKey) {
+      if (event.key === nextKey && this.latestBlock && this.block) {
         if (this.showNextBlocklink) {
           this.navigateToNextBlock();
         } else {
@@ -436,18 +592,12 @@ export class BlockComponent implements OnInit, OnDestroy {
     });
   }
 
-  // TODO - Refactor this.fees/this.reward for liquid because it is not
-  // used anymore on Bitcoin networks (we use block.extras directly)
-  setBlockSubsidy(): void {
-    this.blockSubsidy = 0;
-  }
-
   toggleShowDetails(): void {
     if (this.showDetails) {
       this.showDetails = false;
       this.router.navigate([], {
         relativeTo: this.route,
-        queryParams: { showDetails: false, view: this.mode },
+        queryParams: { showDetails: false },
         queryParamsHandling: 'merge',
         fragment: 'block'
       });
@@ -455,30 +605,18 @@ export class BlockComponent implements OnInit, OnDestroy {
       this.showDetails = true;
       this.router.navigate([], {
         relativeTo: this.route,
-        queryParams: { showDetails: true, view: this.mode },
+        queryParams: { showDetails: true },
         queryParamsHandling: 'merge',
         fragment: 'details'
       });
     }
   }
 
-  hasTaproot(version: number): boolean {
-    const versionBit = 2; // Taproot
-    return (Number(version) & (1 << versionBit)) === (1 << versionBit);
-  }
-
-  displayTaprootStatus(): boolean {
-    if (this.stateService.network !== '') {
-      return false;
-    }
-    return this.block && this.block.height > 681393 && (new Date().getTime() / 1000) < 1628640000;
-  }
-
   navigateToPreviousBlock(): void  {
     if (!this.block) {
       return;
     }
-    const block = this.latestBlocks.find((b) => b.height === this.nextBlockHeight - 2);
+    const block = this.latestBlocks.find((b) => b.id === this.block.previousblockhash);
     this.router.navigate([this.relativeUrlPipe.transform('/block/'),
       block ? block.id : this.block.previousblockhash], { state: { data: { block, blockHeight: this.nextBlockHeight - 2 } } });
   }
@@ -490,18 +628,8 @@ export class BlockComponent implements OnInit, OnDestroy {
   }
 
   setNextAndPreviousBlockLink(): void {
-    if (this.latestBlock) {
-      if (!this.blockHeight){
-        this.showPreviousBlocklink = false;
-      } else {
-        this.showPreviousBlocklink = true;
-      }
-      if (this.latestBlock.height && this.latestBlock.height === this.blockHeight) {
-        this.showNextBlocklink = false;
-      } else {
-        this.showNextBlocklink = true;
-      }
-    }
+    this.showPreviousBlocklink = this.block?.height > 0 && !!this.block.previousblockhash;
+    this.showNextBlocklink = this.latestBlock?.height > this.blockHeight;
   }
 
   setupBlockAudit(): void {
@@ -705,7 +833,7 @@ export class BlockComponent implements OnInit, OnDestroy {
     this.isMobile = isMobile;
     this.paginationMaxSize = target.innerWidth < 670 ? 3 : 5;
 
-    if (changed) {
+    if (changed && this.showAudit && !this.visualOpen) {
       this.changeMode(this.mode);
     }
   }
@@ -713,7 +841,7 @@ export class BlockComponent implements OnInit, OnDestroy {
   changeMode(mode: 'projected' | 'actual'): void {
     this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: { showDetails: this.showDetails, view: mode },
+      queryParams: { showDetails: this.showDetails, view: mode, slot: null },
       queryParamsHandling: 'merge',
       fragment: 'overview'
     });
@@ -820,16 +948,22 @@ export class BlockComponent implements OnInit, OnDestroy {
     return 0;
   }
 
+  private displayBlock(block: BlockExtended): BlockExtended {
+    // Stale/canonical and the fee labels belong to this view, not the shared cache.
+    return {
+      ...block,
+      extras: block.extras && {
+        ...block.extras,
+        minFee: this.getMinBlockFee(block),
+        maxFee: this.getMaxBlockFee(block),
+      }
+    };
+  }
+
   loadedCacheBlock(block: BlockExtended): void {
     if (this.block && block.height === this.block.height && block.id !== this.block.id) {
       this.block.stale = true;
       this.block.canonical = block.id;
-    }
-  }
-
-  updateBlockReward(blockReward: number): void {
-    if (this.fees === undefined) {
-       this.fees = blockReward;
     }
   }
 }

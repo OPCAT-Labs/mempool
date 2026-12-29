@@ -1,71 +1,58 @@
-import { Pipe, PipeTransform } from '@angular/core';
-import { fromSupportedNetwork, Script, SupportedNetwork } from '@opcat-labs/scrypt-ts-opcat';
+import { ChangeDetectorRef, Pipe, PipeTransform } from '@angular/core';
+import { CatService } from '@app/services/cat.service';
 import { StateService } from '@app/services/state.service';
 
 @Pipe({
-  name: 'catOwnerAddress'
+  name: 'catOwnerAddress',
+  pure: false,
 })
 export class CatOwnerAddressPipe implements PipeTransform {
-  constructor(private stateService: StateService) {}
+  private requestedOwner: string;
+  private lastOwner: string;
+  private lastNetwork: string;
+  private lastAddress: string;
 
-  /**
-   * Transforms a CAT20 owner address (which can be either a p2pkh script hex or a sha256 hash/script)
-   * into a displayable format.
-   *
-   * @param ownerAddr - The owner address from CAT20 state (p2pkh script hex or sha256 hash/script)
-   * @returns The converted address if it's a valid p2pkh script, otherwise the original value
-   */
-  transform(ownerAddr: string): string {
-    if (!ownerAddr) {
+  constructor(
+    private state: StateService,
+    private cat: CatService,
+    private cd: ChangeDetectorRef,
+  ) {}
+
+  transform(owner: string): string {
+    if (!owner) {
       return '';
     }
 
-    try {
-      // Get current network and map to opcat network format
-      const network = this.getOpcatNetwork();
-
-      // Try to parse as a script and convert to address
-      const script = Script.fromHex(ownerAddr);
-      const address = script.toAddress(fromSupportedNetwork(network));
-
-      if (address) {
-        return address.toString();
+    // The holders tab can render before any transaction has been decoded.
+    // Wait for the same SDK instead of linking the raw P2PKH script as an address.
+    const runtime = this.cat.runtime;
+    if (!runtime) {
+      if (this.requestedOwner !== owner) {
+        this.requestedOwner = owner;
+        this.lastAddress = '';
+        this.cat.loadRuntime().then(() => this.cd.markForCheck(), () => {
+          if (this.requestedOwner === owner) {
+            this.lastAddress = owner;
+          }
+          this.cd.markForCheck();
+        });
       }
-    } catch (e) {
-      // If conversion fails, it's likely a sha256 hash or non-standard script
-      // Return the original value
+      return this.lastAddress || '';
     }
 
-    // Return the original value if it's not a convertible p2pkh script
-    return ownerAddr;
-  }
-
-  /**
-   * Maps mempool network names to opcat network format
-   */
-  private getOpcatNetwork(): SupportedNetwork {
-    const network = this.stateService.network;
-    const rootNetwork = this.stateService.env.ROOT_NETWORK;
-    const baseModule = this.stateService.env.BASE_MODULE;
-    console.log('Network info:', {
-      network,
-      rootNetwork,
-      baseModule,
-      url: window.location.pathname
-    });
-
-    // Map mempool network names to opcat network format
-    switch (network) {
-      case '': // mainnet
-      case 'mainnet':
-        return 'opcat-mainnet';
-      case 'testnet':
-      case 'testnet4':
-      case 'signet':
-        return 'opcat-testnet';
-      default:
-        // Default to testnet for any unknown network
-        return 'opcat-testnet';
+    const network = this.state.network;
+    if (this.lastOwner !== owner || this.lastNetwork !== network) {
+      this.lastOwner = owner;
+      this.lastNetwork = network;
+      this.lastAddress = owner;
+      try {
+        const chain = network === '' || network === 'mainnet' ? 'opcat-mainnet' : 'opcat-testnet';
+        const address = runtime.Script.fromHex(owner).toAddress(runtime.fromSupportedNetwork(chain));
+        this.lastAddress = address?.toString() || owner;
+      } catch {
+        // Non-address contract scripts retain their original representation.
+      }
     }
+    return this.lastAddress;
   }
 }

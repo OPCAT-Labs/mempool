@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<title>OP_CAT Explorer</title>
+<style>@media (prefers-color-scheme: dark){.body{fill:#719DFF}.asset{fill:#FFA01E}}</style>
+<path class="body" fill="#3065ED" d="M15 10.29C14.3 13.28 11.6 15 8 15C4.05 15 1 11.95 1 8C1 4 4 1 8 1C11.7 1 14.47 3.5 14.47 6.74C14.47 8.94 13.05 10.46 11.29 10.87Q10.85 10.98 10.61 11.04C11.59 9.97 12 8.9 12 7.5C12 5.45 10.3 4 8 4C5.55 4 3.8 5.7 3.8 8C3.8 10.55 5.63 12.73 8.6 12.73C11.8 12.73 13.65 11.99 15 10.29Z"/><rect x="6" y="6" width="4" height="4" rx="0.375" class="asset" fill="#DA5D00"/>
+</svg>

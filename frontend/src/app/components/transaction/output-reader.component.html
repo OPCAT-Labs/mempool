@@ -1,0 +1,70 @@
+<div class="reader-head modes">
+  <button type="button" class="as-hex" [attr.aria-pressed]="mode === 'hex'" (click)="mode = 'hex'; apply()">HEX</button>
+  <button type="button" class="as-text" [attr.aria-pressed]="mode === 'text'" (click)="mode = 'text'; apply()">UTF-8</button>
+  <button type="button" class="as-index" [attr.aria-pressed]="mode === 'index'" (click)="mode = 'index'; apply()"
+    i18n="@@polish17.tx.number">Output #</button>
+</div>
+<div class="reader-head">
+  <input class="data-query" type="search" #needle [value]="query" maxlength="128" autocomplete="off" spellcheck="false"
+    [attr.aria-invalid]="result === null" [placeholder]="mode === 'hex' ? '0x43 41 54' : mode === 'text' ? 'CAT' : '#0'"
+    aria-label="Search all output data" i18n-aria-label="@@polish17.tx.search" (input)="query = needle.value; apply()"
+    (keydown.escape)="$event.preventDefault(); $event.stopPropagation(); reset()">
+  <button type="button" class="clear-data" (click)="reset(); needle.focus()" i18n="@@polish17.tx.reset">Reset</button>
+</div>
+<div class="reader-head">
+  <button type="button" class="only-repeats" [attr.aria-pressed]="repeats" (click)="repeats = !repeats; apply()"
+    i18n="@@polish17.tx.repeat">Duplicates only</button>
+  <button type="button" class="large-first" [attr.aria-pressed]="largest" (click)="largest = !largest; apply()"
+    i18n="@@polish17.tx.large">Largest first</button>
+  <button type="button" class="save-data" (click)="save()" [disabled]="!result?.rows.length"
+    i18n="@@polish17.tx.payloadCSV">Matches · CSV</button>
+</div>
+@if (!result) {
+  <p role="alert" class="text-warning">
+    @if (mode === 'index') { <span i18n="@@polish17.tx.errIndex">Enter an output number such as #0.</span> }
+    @else { <span i18n="@@polish17.tx.errHex">Enter whole bytes in hex, e.g. 43 41 54.</span> }
+  </p>
+} @else {
+  <div class="reader-head match-count" role="status">
+    @if (result.rows.length) {
+      <span i18n="@@polish17.tx.scope">Matching outputs with data</span>
+      <strong>{{ result.rows.length }} / {{ indexed.length }} · {{ result.bytes | number }} B</strong>
+    } @else { <span i18n="@@polish17.tx.empty">No matching output data.</span> }
+  </div>
+  @for (row of result.rows | slice:0:limit; track row.index) {
+    @if (preview(row, result.matchSize); as view) {
+    <article class="output-bytes" [attr.data-vout]="row.index">
+      <div class="reader-head">
+        @if (!localOnly) {
+          <a class="data-row-link" [routerLink]="['/tx' | relativeUrl, id]" [fragment]="'vout=' + row.index" queryParamsHandling="preserve">
+            <span i18n="@@night.block.output">Output</span> #{{ row.index }} ↓
+          </a>
+        } @else { <span>#{{ row.index }}</span> }
+        <strong>{{ row.hex.length / 2 | number }} B</strong>
+        @if (row.copies > 1) { <span class="copy-count"><span i18n="@@polish17.tx.same">Identical</span> ×{{ row.copies }}</span> }
+        <app-clipboard [button]="true" [class]="'btn btn-link p-2'" size="large" [text]="row.hex"></app-clipboard>
+      </div>
+      @if (row.offset >= 0) {
+        <div class="data-offset"><span i18n="@@polish17.tx.offset">First byte offset in this output</span> · {{ row.offset | number }}</div>
+      }
+      <code class="fragment" dir="ltr">@if (opened.has(row.index)) { {{ row.hex }} } @else { @if (view.start) {…}{{view.before}}@if (view.match) {<mark>{{view.match}}</mark>}{{view.after}}@if (view.end < row.hex.length / 2) {…} }</code>
+      <div class="reader-head">
+        @if (view.start || view.end < row.hex.length / 2) {
+          <button type="button" class="toggle-hex" [attr.aria-expanded]="opened.has(row.index)"
+            (click)="opened.has(row.index) ? opened.delete(row.index) : opened.add(row.index)">
+            @if (opened.has(row.index)) { <span i18n="@@polish17.tx.fold">Collapse</span> }
+            @else { <span i18n="@@polish17.tx.full">Full hex</span> }
+          </button>
+        }
+        @if (layoutEnabled && !localOnly) {
+          <a class="payload-link" [routerLink]="['/tx' | relativeUrl, id]" fragment="bytes"
+            [queryParams]="{byte:'data-' + row.index}" i18n="@@tape800.locate">View byte range</a>
+        }
+      </div>
+    </article>
+    }
+  }
+  @if (limit < result.rows.length) {
+    <button type="button" class="more-data" (click)="limit = limit + 6" i18n="@@polish17.tx.moreData">Show more outputs</button>
+  }
+}

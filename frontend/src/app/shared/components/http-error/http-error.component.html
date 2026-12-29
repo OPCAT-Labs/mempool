@@ -1,4 +1,5 @@
 <div class="http-error">
+  @if (error?.status === 404) { <img data-d17="lost" src="/resources/opcat/mascot/lost.svg" width="175" height="70" alt=""> }
   <p><b><ng-content></ng-content></b></p>
-  <i class="small">({{ error | httpErrorMsg }})</i>
+  @if (error) { <i class="small">({{ error | httpErrorMsg }})</i> }
 </div>

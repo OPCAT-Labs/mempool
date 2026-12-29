@@ -1,0 +1,74 @@
+:host, .depot { display: block; width: 100%; }
+.incoming, .return-hook, .weld, .impact { opacity: 0; }
+.tower-site rect { opacity: .13; }
+.tower-site .lit { opacity: 1; }
+.spreader { transform: translateY(var(--clearance)); }
+.drive { transform: rotate(15deg); }
+
+@media (prefers-reduced-motion: no-preference) {
+  // Isolate the crane's drop shadow during hoisting. Without a separate
+  // layer WebKit repaints the filtered SVG on every frame of a shower.
+  :host(.hoisting) { will-change: transform; }
+  .listening {
+    .joint, .lift { transition: transform .44s cubic-bezier(.28, .04, .26, 1); }
+    &.working {
+      .joint, .lift { transition-duration: calc(var(--cycle) * .4); }
+      .impact { animation: receive .38s ease-out; transform-origin: 11px 36px; }
+      .spreader { animation: hoist var(--cycle) ease-in-out; }
+      .drive { animation: engage var(--cycle) ease-in-out; }
+      .payload { animation: load-plate var(--cycle) ease-in-out both; }
+      .lit.installing { animation: fit-window var(--cycle) ease-out both; }
+      .weld { animation: tack var(--cycle) linear; }
+      .incoming { animation: feed calc(var(--cycle) * .32) linear both; }
+      .pilot { animation: beacon var(--cycle) ease-out; }
+    }
+    &.dispatch {
+      .assembly { animation: release 1.65s ease-in-out; }
+      .return-hook { animation: reset-hook 1.65s ease-in-out; }
+    }
+  }
+}
+
+@keyframes receive {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(3); }
+}
+@keyframes beacon {
+  0%, 100% { opacity: 1; }
+  20%, 65% { opacity: .3; }
+  42% { opacity: 1; }
+}
+@keyframes hoist {
+  0%, 25%, 100% { transform: translateY(var(--clearance)); }
+  56%, 73% { transform: translateY(3px); }
+}
+@keyframes load-plate {
+  0%, 20%, 77%, 100% { opacity: 0; }
+  35%, 70% { opacity: 1; }
+}
+@keyframes engage {
+  0%, 30%, 100% { transform: rotate(15deg); }
+  56%, 74% { transform: rotate(0); }
+}
+@keyframes fit-window {
+  0%, 48% { opacity: .13; }
+  61% { opacity: 1; fill: #fff3ad; }
+  100% { opacity: 1; }
+}
+@keyframes tack {
+  0%, 55%, 62%, 68%, 74%, 100% { opacity: 0; }
+  58%, 65%, 71% { opacity: 1; }
+}
+@keyframes feed {
+  0% { stroke-dashoffset: 10; opacity: 0; }
+  10%, 84% { opacity: 1; }
+  100% { stroke-dashoffset: -100; opacity: 0; }
+}
+@keyframes release {
+  0%, 10%, 100% { opacity: 1; }
+  26%, 66% { opacity: 0; }
+}
+@keyframes reset-hook {
+  0%, 12%, 96%, 100% { opacity: 0; }
+  28%, 67% { opacity: 1; }
+}

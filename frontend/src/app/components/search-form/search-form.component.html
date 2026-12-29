@@ -1,17 +1,49 @@
-<form [class]="{hamburgerOpen: hamburgerOpen}" [formGroup]="searchForm" (submit)="searchForm.valid && search()" novalidate>
-  <div class="d-flex">
-    <div class="search-box-container mr-2">
-      <input #searchInput (focus)="focus$.next($any($event).target.value)" (click)="click$.next($any($event).target.value)" formControlName="searchText" type="text" class="form-control" i18n-placeholder="search-form.searchbar-placeholder" placeholder="Explore the full Bitcoin ecosystem">
-      <app-search-results #searchResults [hidden]="dropdownHidden" [results]="typeAhead$ | async" (selectedResult)="selectedResult($event)"></app-search-results>
-    </div>
-    <div>
-      <button [disabled]="isSearching" type="submit" class="btn btn-block btn-purple">
-        <fa-icon *ngIf="!(isTypeaheading$ | async) else searchLoading" [icon]="['fas', 'search']" [fixedWidth]="true" i18n-title="search-form.search-title" title="Search"></fa-icon>
+<form role="search" [class.hero]="hero" [formGroup]="searchForm" (ngSubmit)="submit()" (focusout)="onFocusOut($event)" (keydown.escape)="!$event.defaultPrevented && !$any($event).isComposing && dismiss()" novalidate>
+  <div class="search-box-container">
+    @if (open) {
+      <button type="button" class="back" (click)="dismiss()" i18n-aria-label="@@night.search.dismiss" aria-label="Close search">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7 7-7-7 7-7"/></svg>
       </button>
-    </div>
+    }
+    @if (!open && saved.entries.length && !query.value) {
+      <button type="button" class="open-pins" (click)="openPins()" i18n-aria-label="@@pulse.search.openPins" aria-label="Open pinned records">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+          <path d="m10 2 2.55 5.15 5.69.83-4.12 4.02.98 5.67L10 15l-5.1 2.67.98-5.67-4.12-4.02 5.69-.83z"/>
+        </svg>{{saved.entries.length}}
+        @if (saved.view.table === 'review') {
+          <span class="review-badges" aria-hidden="true">
+            @for (pin of saved.entries; track pin) { <i class="review-badge" [class.done]="pin.reviewed"></i> }
+          </span>
+        }
+      </button>
+    } @else {
+    <svg class="magnifier" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <circle cx="10.5" cy="10.5" r="7.25"/><path d="m16 16 5 5"/>
+    </svg>
+    }
+    <input #searchInput formControlName="searchText" type="text" class="form-control" autocomplete="off"
+      autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" [attr.maxlength]="maxQuery" (paste)="pasteBatch($event)"
+      role="combobox" aria-keyshortcuts="/ Control+k Meta+k" aria-autocomplete="list" aria-controls="explorer-matches" [attr.aria-expanded]="open"
+      [attr.aria-activedescendant]="open && active >= 0 ? 'explorer-match-' + active : null"
+      i18n-aria-label="@@opcat.search" aria-label="Search by address, transaction, block, CAT20 or CAT721 ID"
+      i18n-placeholder="@@opcat.search" placeholder="Search by address, transaction, block, CAT20 or CAT721 ID"
+      (focus)="show()" (click)="show(true)" (keydown)="keydown($event)">
+    <span aria-hidden="true" class="compact-hint" i18n="@@opcat.shortSearch">Address, tx, block or asset</span>
+    <button *ngIf="query.value" type="button" class="clear" (click)="clear()" i18n-aria-label aria-label="Clear search">
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <path d="m5 5 10 10M5 15 15 5"/>
+      </svg>
+    </button>
+    <button type="submit" i18n-aria-label aria-label="Search" class="submit">
+      <span *ngIf="loading" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+      <svg *ngIf="!loading" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 12h16m-7-7 7 7-7 7"/>
+      </svg>
+    </button>
   </div>
+  <app-search-results #searchResults [hidden]="!open" [empty]="open && !query.value.trim() && !response.message" (example)="example($event)" [response]="response" [active]="active"
+    [canUndo]="!!undoSheet" (pageBatch)="showBatch($event)" (changeBatch)="changeBatch($event)" (undoBatch)="undoBatch()"
+    [categories]="categories" [total]="total" [category]="category" (filterBy)="filterResults($event)"
+    [choose]="choose" [loading]="loading" (selected)="select($event)" (viewPins)="clear()" (focusRow)="focusRow($event)" (repair)="repairRow($event)" (specify)="specify($event)" (retry)="retry()"></app-search-results>
 </form>
-
-<ng-template #searchLoading>
-  <div class="spinner-border spinner-border-sm text-light" role="status" aria-hidden="true" (click)="searchForm.valid && search()"></div>
-</ng-template>

@@ -1,0 +1,79 @@
+<section [class.pinned]="baseline">
+  <header>
+    <span class="coverage"><span i18n="@@polish37.token.loaded">Loaded</span> {{rows.length | number}} / {{total | number}}</span>
+    @if (!baseline) {
+      <button type="button" class="watch-pin" (click)="pin()" [disabled]="!canPin || busy">
+        <span i18n="@@polish37.token.pin">Track selection</span> · {{selected.length}}
+      </button>
+    } @else {
+      <button type="button" class="watch-end" (click)="baselineChange.emit(null)" i18n="@@polish37.token.end">Stop tracking</button>
+    }
+    <button type="button" class="watch-refresh" (click)="reload.emit(true)" [disabled]="busy" i18n="@@polish37.token.refresh">Refresh ranks</button>
+  </header>
+  @if (!baseline && height == null) {
+    <small i18n="@@polish37.token.unknown">Tracking needs an index height.</small>
+  }
+  @if (error) {
+    <small class="warning" role="alert" i18n="@@polish37.token.failed">Could not update. Earlier ranks are still shown.</small>
+  } @else if (stale) {
+    <small class="warning" role="alert" i18n="@@polish37.token.stale">Inconsistent index. Refresh from the first rank.</small>
+  }
+  @if (baseline) {
+    <div class="headline">
+      <strong><span i18n="@@polish37.token.owners">Tracked holders</span> · {{baseline.rows.length}}</strong>
+      <bdi>#{{baseline.height}} → #{{height}}</bdi>
+    </div>
+    @if (!result.advanced) {
+      @if (result.conflict) {
+        <small class="warning" i18n="@@polish37.token.conflict">The same height returned different ranks or amounts. No change calculated.</small>
+      } @else {
+        <small i18n="@@polish37.token.wait">Saved for this token page. Refresh after the index advances to compare by address.</small>
+      }
+    } @else {
+      <div class="matched" role="status">
+        <span i18n="@@polish37.token.net">Net change for matched holders</span>
+        <bdi class="net" [class.down]="result.net?.startsWith('-')">{{amount(result.net, true)}}
+          @if (raw) { <span i18n="@@night.protocol.base">Base units</span> } @else { {{token.symbol}} }
+        </bdi>
+        @if (result.matched) {
+          <div><span class="up">+{{amount(result.increase)}}</span> · <span class="down">−{{amount(result.decrease)}}</span></div>
+        }
+        <small><span i18n="@@polish37.token.match">Matched</span> {{result.matched}} / {{baseline.rows.length}}</small>
+      </div>
+      @if (result.matched < baseline.rows.length) {
+        <small class="warning" i18n="@@polish37.token.unseen">Unmatched balances are unknown and excluded from totals.</small>
+        @if (rows.length < total && !stale) {
+          <button type="button" class="watch-more" (click)="reload.emit(false)" [disabled]="busy" i18n="@@polish37.token.more">Check next ranks</button>
+        }
+      }
+      <nav>
+        <button type="button" class="watch-all" [attr.aria-pressed]="mode==='all'" (click)="view('all')"><span i18n="@@polish37.token.all">All</span> {{result.rows.length}}</button>
+        <button type="button" class="watch-changed" [attr.aria-pressed]="mode==='changed'" (click)="view('changed')"><span i18n="@@polish37.token.changed">Balance changed</span> {{result.changed}}</button>
+        <button type="button" class="watch-moved" [attr.aria-pressed]="mode==='moved'" (click)="view('moved')"><span i18n="@@polish37.token.moved">Rank changed</span> {{result.moved}}</button>
+        <button type="button" class="watch-missing" [attr.aria-pressed]="mode==='unseen'" (click)="view('unseen')"><span i18n="@@polish37.token.missing">Unmatched</span> {{result.rows.length-result.matched}}</button>
+      </nav>
+      @for (item of visible; track item.owner) {
+        <div class="change">
+          <div class="owner">
+            <a [routerLink]="['/address' | relativeUrl, item.owner]" [title]="item.owner" [attr.aria-label]="item.owner">{{item.owner.slice(0,8)}}…{{item.owner.slice(-8)}}</a>
+            <app-clipboard [text]="item.owner"></app-clipboard>
+            <bdi>#{{item.from}} → {{item.to ? '#'+item.to : '—'}}</bdi>
+          </div>
+          <bdi class="amounts">{{amount(item.prior)}} → {{amount(item.current)}}</bdi>
+          <div class="inspect">
+            <bdi class="delta" [class.up]="item.status==='up'" [class.down]="item.status==='down'">{{amount(item.delta,true)}}</bdi>
+            <button type="button" (click)="inspect.emit(item.owner)" i18n="@@wave.protocol.inspectHolder">Inspect</button>
+          </div>
+        </div>
+      } @empty { <small i18n="@@polish37.token.empty">No holders in this group.</small> }
+      <footer>
+        @if (items.length > limit) {
+          <button class="watch-prev" type="button" [disabled]="!page" (click)="view(mode,page-1)" aria-label="Previous holders" i18n-aria-label="@@polish37.token.prev">‹</button>
+          <bdi>{{page*limit+1}}–{{page*limit+visible.length}} / {{items.length}}</bdi>
+          <button class="watch-next" type="button" [disabled]="(page+1)*limit>=items.length" (click)="view(mode,page+1)" aria-label="Next holders" i18n-aria-label="@@polish37.token.next">›</button>
+        }
+        <button class="watch-save" type="button" (click)="exportChanges()"><span i18n="@@polish37.token.save">All tracked</span> ↓ JSON</button>
+      </footer>
+    }
+  }
+</section>

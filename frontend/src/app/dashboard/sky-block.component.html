@@ -1,0 +1,42 @@
+<svg viewBox="0 0 140 144" aria-hidden="true" fill="none" stroke-linejoin="round">
+  <path fill="#081329" stroke="currentColor" d="M7 108 70 80l63 28v8l-63 27-63-27z"/>
+  <path fill="currentColor" opacity=".55" d="M7 108l63 27v8L7 116z"/>
+  <path fill="#162847" stroke="currentColor" d="M7 108 70 80l63 28-63 27z"/>
+  <path stroke="currentColor" d="M15 108l55-24 55 24-55 23z"/>
+  <path d="M20 107 71 85 121 107 71 130z" stroke="currentColor" opacity=".32" stroke-dasharray="2 2"/>
+  <g class="building" [attr.data-height]="height">
+    <path fill="#102451" stroke="currentColor" [attr.d]="'M48 103v-'+height+'l22-9 22 9v'+height+'l-22 10Z'"/>
+    <path fill="currentColor" opacity=".48" [attr.d]="'M48 103v-'+height+'l22 10v'+height+'Z'"/>
+    <path fill="currentColor" stroke="#d2ebff" [attr.transform]="'translate(0,'+(-height)+')'" d="M48 103l22-9 22 9-22 10z"/>
+    <path stroke="currentColor" stroke-width="1.5" [attr.d]="'M70 113v-'+height+'M48 103l22 10 22-10'"/>
+    @for(c of block.id; track $index) {
+      <rect width="3.05" [attr.height]="height/13" [attr.data-hex]="c"
+        [attr.transform]="$index%8 < 4 ? 'matrix(1 .45 0 1 50 104)' : 'matrix(1 -.45 0 1 72 112)'"
+        [attr.x]="$index%4*4.95" [attr.y]="-height+height/13+height/9*(($index-$index%8)/8)"
+        [attr.opacity]="levels['0123456789abcdef'.indexOf(c)]" [attr.fill]="$index%8 < 4 ? '#fffadc' : 'currentColor'"/>
+    }
+    <g [attr.transform]="'translate(70,'+(103-height)+')'">
+      <path fill="#102345" stroke="#beeaff" d="M-16 0 0-6 16 0 0 7Z"/>
+      <path fill="currentColor" stroke="#eefaff" d="M-8 0V-5L0-8 8-5V0L0 4Z"/>
+      <path stroke="#faffff" d="M0-4V-17"/>
+      <rect x="-1.6" y="-18" width="3.2" height="3.2" fill="#fffcd8" stroke="currentColor"/>
+    </g>
+  </g>
+  @for(value of [block.size, blockFees(block)]; track $index) {
+    @if(value != null) {
+      <g class="annex" [class.left]="$index===0" [class.right]="$index===1" [attr.data-size]="value"
+          [attr.transform]="'translate('+($index===0 ? 37 : 103)+' 110)'">
+        <g [attr.transform]="'scale(1,'+(0.25 + value / ($index===0 ? maxBytes : maxFees))+')'">
+          <path fill="#09162f" stroke="currentColor" d="M-14-33 0-39 14-33V0L0 6-14 0Z"/>
+          <path fill="currentColor" opacity=".58" d="M-14-33 0-27V6L-14 0Z"/>
+          <path stroke="currentColor" d="M-14 0 0 6 14 0M0-27V6"/>
+          <path stroke="#d6fdff" opacity=".79" d="M-11-26v21m4-19v21m4-19v21"/>
+          <path stroke="currentColor" stroke-width="2" d="M3-21l8-3m-8 8 8-3m-8 8 8-3m-8 8 8-3M3-1l8-3"/>
+          <path fill="currentColor" stroke="#c6edff" d="M-14-33 0-39 14-33 0-27Z"/>
+        </g>
+      </g>
+    }
+  }
+  <path d="M24 118 70 138 116 118" stroke="currentColor" stroke-width="1.4" stroke-dasharray="16 4"/>
+  <path d="M48 116 70 125 92 116 70 121Z" fill="currentColor"/>
+</svg>

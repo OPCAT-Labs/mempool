@@ -1,153 +1,463 @@
-<div class="container-xl" [class.liquid-address]="network === 'liquid' || network === 'liquidtestnet'">
-  <div class="title-address">
-    <h1 *ngIf="addressTypeInfo?.type !== 'contract'" i18n="shared.address">Address</h1>
-    <h1 *ngIf="addressTypeInfo?.type === 'contract'" i18n="shared.address">Contract</h1>
-    <div class="tx-link">
-      <app-truncate [text]="addressString" [lastChars]="8" [link]="[(addressTypeInfo?.type === 'contract' ? '/contract/' : '/address/')  | relativeUrl, addressString]">
-        <span class="qrSpan" (mouseover)="showQR = true" (mouseout)="showQR = false" (pointerdown)="showQR = true">
-          <fa-icon [icon]="['fas', 'qrcode']" [fixedWidth]="true" [style.font-size]="isMobile ? '18px' : '12px'"></fa-icon>
-          <div class="qr-wrapper" [hidden]="!showQR">
-            <app-qrcode [size]="200" [data]="addressString"></app-qrcode>
-          </div>
-        </span>
-        <app-clipboard [text]="addressString" [size]="isMobile ? 'large' : 'normal'"></app-clipboard>
-      </app-truncate>
+<div class="container address-page">
+  <header>
+    <div class="title-row">
+      <h1 *ngIf="!isContract" i18n="shared.address">Address</h1>
+      <h1 *ngIf="isContract" i18n>Contract</h1>
+      <span class="address-tag" *ngIf="!isContract && addressTypeInfo"><app-address-type [address]="addressTypeInfo"></app-address-type></span>
+      <span class="address-tag" *ngIf="isContract" i18n>Script hash</span>
+      <app-address-labels *ngIf="!hasTapTree && addressTypeInfo" [channel]="exampleChannel" [address]="addressTypeInfo"></app-address-labels>
+      @if (contractAsset$ | async; as asset) {
+        <a class="protocol" [routerLink]="asset.kind === 'CAT20' ? ['/cat20' | relativeUrl, asset.id] : ['/collections' | relativeUrl]"
+          [queryParams]="asset.kind === 'CAT721' ? { id: asset.id } : null" [title]="asset.id">
+          <strong>{{ asset.kind }}</strong> {{ asset.name }}
+          <fa-icon [icon]="['fas', 'angle-right']"></fa-icon>
+        </a>
+      }
     </div>
-  </div>
-
-  <div class="clearfix"></div>
-
-  <ng-template [ngIf]="!isLoadingAddress && !error">
-    <!-- Balance Type Tabs -->
-    <div class="balance-tabs-wrapper" style="margin-bottom: 10px;">
-      <button class="btn btn-sm balance-tab-btn" [class.active]="activeBalanceTab === 'btc'" (click)="setActiveBalanceTab('btc')">
-        BTC
-      </button>
-      <button class="btn btn-sm balance-tab-btn" [class.active]="activeBalanceTab === 'cat20'" (click)="setActiveBalanceTab('cat20')">
-        CAT20
-      </button>
-    </div>
-
-    <div class="box">
-
-      <!-- BTC Balance Table -->
-      <div class="row" *ngIf="activeBalanceTab === 'btc'">
-        @if (isMobile) {
-          <div class="col-sm">
-            <table class="table table-borderless table-striped address-table">
-              <tbody>
-                <tr><ng-container *ngTemplateOutlet="balanceRow"></ng-container></tr>
-                <tr><ng-container *ngTemplateOutlet="pendingBalanceRow"></ng-container></tr>
-                @if (!address.electrum) {
-                  <tr><ng-container *ngTemplateOutlet="utxoRow"></ng-container></tr>
-                  <tr><ng-container *ngTemplateOutlet="pendingUtxoRow"></ng-container></tr>
-                }
-                @if (network === 'liquid' || network === 'liquidtestnet') {
-                  <tr><ng-container *ngTemplateOutlet="liquidRow"></ng-container></tr>
-                } @else if (!address.electrum) {
-                  <tr><ng-container *ngTemplateOutlet="volumeRow"></ng-container></tr>
-                }
-                <tr><ng-container *ngTemplateOutlet="typeRow"></ng-container></tr>
-              </tbody>
-            </table>
-          </div>
-        } @else {
-          <div class="col-sm">
-            <table class="table table-borderless dual-col-striped table-fixed address-table">
-              <tbody>
-                <tr>
-                  <ng-container *ngTemplateOutlet="balanceRow"></ng-container>
-                  <ng-container *ngTemplateOutlet="spacerCell"></ng-container>
-                  <ng-container *ngTemplateOutlet="pendingBalanceRow"></ng-container>
-                </tr>
-                @if (!address.electrum) {
-                <tr>
-                  <ng-container *ngTemplateOutlet="utxoRow"></ng-container>
-                  <ng-container *ngTemplateOutlet="spacerCell"></ng-container>
-                  <ng-container *ngTemplateOutlet="pendingUtxoRow"></ng-container>
-                </tr>
-                }
-                <tr>
-                  @if (network === 'liquid' || network === 'liquidtestnet') {
-                    <ng-container *ngTemplateOutlet="liquidRow"></ng-container>
-                  } @else if (!address.electrum) {
-                    <ng-container *ngTemplateOutlet="volumeRow"></ng-container>
-                  } @else {
-                    <ng-container *ngTemplateOutlet="emptyTd"></ng-container>
-                  }
-                  <ng-container *ngTemplateOutlet="spacerCell"></ng-container>
-                  <ng-container *ngTemplateOutlet="typeRow"></ng-container>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        }
-      </div>
-
-      <!-- CAT20 Balances Table -->
-      <div class="row" *ngIf="activeBalanceTab === 'cat20'">
-        <div class="col-sm">
-          <div class="cat20-table-wrapper">
-            <ng-container *ngIf="isLoadingCat20Balances">
-              <div style="text-align: center; padding: 40px;">
-                <i class="fas fa-spinner fa-spin fa-2x"></i>
-                <p style="margin-top: 10px;">Loading CAT20 balances...</p>
-              </div>
-            </ng-container>
-            <ng-container *ngIf="!isLoadingCat20Balances && cat20Balances.length === 0">
-              <div style="text-align: center; padding: 40px; color: var(--transparent-fg);">
-                <p>No CAT20 tokens found for this address</p>
-              </div>
-            </ng-container>
-            <table class="table table-borderless table-striped address-table cat20-table" *ngIf="!isLoadingCat20Balances && cat20Balances.length > 0">
-              <thead>
-                <tr>
-                  <th>Token</th>
-                  <th>Balance</th>
-                  <th>Value</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr *ngFor="let token of paginatedCat20Balances">
-                  <td class="token-info">
-                    <a [routerLink]="['/cat20' | relativeUrl, token.tokenId]" class="token-link">
-                      <app-token-icon [tokenId]="token.tokenId"
-                                      [symbol]="token.symbol"
-                                      [name]="token.name"
-                                      [size]="32"
-                                      className="token-icon"></app-token-icon>
-                      <span class="token-name">{{ token.name }}</span>
-                      <span class="token-symbol">({{ token.symbol }})</span>
-                    </a>
-                  </td>
-                  <td class="wrap-cell">{{ formatTokenBalance(token.confirmed, token.decimals) }}</td>
-                  <td class="wrap-cell"><span class="fiat green-color">-</span></td>
-                </tr>
-              </tbody>
-            </table>
-            <div class="pagination-container" *ngIf="cat20Balances.length > cat20BalancesPageSize">
-              <ngb-pagination
-                [(page)]="cat20BalancesPage"
-                [pageSize]="cat20BalancesPageSize"
-                [collectionSize]="cat20Balances.length"
-                [maxSize]="5"
-                [rotate]="true"
-                [ellipses]="false"
-                [boundaryLinks]="true"
-                (pageChange)="onCat20BalancesPageChange($event)"
-                class="pagination-sm">
-              </ngb-pagination>
-              <div class="pagination-info">
-                Showing {{ (cat20BalancesPage - 1) * cat20BalancesPageSize + 1 }} -
-                {{ Math.min(cat20BalancesPage * cat20BalancesPageSize, cat20Balances.length) }} of
-                {{ cat20Balances.length }} tokens
-              </div>
-            </div>
-          </div>
+    <div class="identifier">
+      <bdi dir="ltr">{{ addressString }}</bdi>
+      <app-clipboard [text]="addressString" size="large" i18n-title title="Copy identifier"></app-clipboard>
+      <div ngbDropdown placement="bottom-end" class="qr">
+        <button ngbDropdownToggle type="button" i18n-aria-label aria-label="Show QR code">
+          <fa-icon [icon]="['fas', 'qrcode']" [fixedWidth]="true"></fa-icon>
+        </button>
+        <div ngbDropdownMenu>
+          <app-qrcode [size]="190" [border]="2" [data]="addressString"></app-qrcode>
         </div>
       </div>
     </div>
+  </header>
 
+  <ng-template [ngIf]="indexedOwner || (!isLoadingAddress && !error && address)">
+    <section class="holdings" aria-label="Balances" i18n-aria-label>
+      <div class="balance-tabs-wrapper">
+        @for (tab of balanceTabs; track tab) {
+          <button type="button" [attr.aria-pressed]="activeBalanceTab === tab" [routerLink]="[]" [queryParams]="{ balance: tab === 'btc' ? null : tab }" queryParamsHandling="merge">{{ tab === 'btc' && network === 'testnet' ? 'tBTC' : (tab | uppercase) }}</button>
+        }
+      </div>
+
+      @if (activeBalanceTab === 'btc' && !isLoadingAddress && !error && address) {
+        <dl class="account-stats">
+          <div>
+            <dt *ngIf="!isContract; else scriptBalance" i18n="address.confirmed-balance">Confirmed balance</dt>
+            <ng-template #scriptBalance><dt>@if (network === 'testnet') {t}<ng-container i18n>BTC locked by script</ng-container></dt></ng-template>
+            <dd *ngIf="chainStats.funded_txo_sum != null; else unknown">
+              <app-amount [satoshis]="chainStats.balance" [noFiat]="true" [ignoreViewMode]="true"></app-amount>
+              <small>{{ chainStats.balance | number }} sat <app-fiat [value]="chainStats.balance"></app-fiat></small>
+            </dd>
+          </div>
+          <div>
+            <dt i18n>Pending change</dt>
+            <dd *ngIf="mempoolStats.funded_txo_sum != null; else unknown">
+              <app-amount [satoshis]="mempoolStats.balance" [noFiat]="true" [ignoreViewMode]="true" [addPlus]="mempoolStats.balance > 0"></app-amount>
+              <small>{{ mempoolStats.balance | number }} sat <app-fiat [value]="mempoolStats.balance"></app-fiat></small>
+            </dd>
+          </div>
+          <div>
+            <dt i18n>Confirmed transactions</dt>
+            <dd>{{ chainStats.tx_count | number }}</dd>
+          </div>
+          <div>
+            <dt i18n>Pending transactions</dt>
+            <dd>{{ mempoolStats.tx_count | number }}</dd>
+          </div>
+          @if (!address.electrum) {
+            <div>
+              <dt i18n="address.confirmed-utxos">Confirmed UTXOs</dt>
+              <dd>{{ chainStats.utxos | number }}</dd>
+            </div>
+            <div>
+              <dt i18n="address.pending-utxos">Pending UTXOs</dt>
+              <dd>{{ mempoolStats.utxos > 0 ? '+' : '' }}{{ mempoolStats.utxos | number }}</dd>
+            </div>
+            <div *ngIf="chainStats.funded_txo_sum != null">
+              <dt i18n="address.total-received">Total received</dt>
+              <dd><app-amount [satoshis]="chainStats.totalReceived"></app-amount></dd>
+            </div>
+          }
+          <div *ngIf="addressInfo?.unconfidential">
+            <dt i18n="address.unconfidential">Unconfidential</dt>
+            <dd><a [routerLink]="['/address' | relativeUrl, addressInfo.unconfidential]">{{ addressInfo.unconfidential }}</a></dd>
+          </div>
+        </dl>
+        @if (!isContract && !address.is_pubkey && network !== 'liquid' && network !== 'liquidtestnet') {
+          <section class="sources">
+            <div class="sources-head">
+              <button class="sources-toggle" type="button" [attr.aria-expanded]="!!sources"
+                [routerLink]="[]" [queryParams]="{sources: sources ? null : 'all'}" queryParamsHandling="merge">
+                <span aria-hidden="true">{{ sources ? '−' : '+' }}</span>
+                <span i18n="@@ut800.title">Balance sources</span>
+              </button>
+              @if (sources?.rows; as rows) { <strong class="sources-count" role="status">{{ rows.length | number }} UTXO</strong> }
+              @if (sources?.readAt; as when) {
+                <time [attr.datetime]="when.toISOString()">{{ when | date:'HH:mm:ss':'UTC' }} UTC</time>
+              }
+              @if (sources && !sources.loading) {
+                <button class="sources-read" type="button" (click)="readSources()" i18n="@@ut800.read">Refresh outputs</button>
+              }
+            </div>
+            @if (sources; as view) {
+              @if (view.loading) {
+                <p role="status" i18n="@@ut800.loading">Reading unspent outputs…</p>
+              } @else if (view.invalid) {
+                <p class="sources-invalid" role="alert" i18n="@@ut800.invalid">Duplicate or invalid outputs. Totals withheld.</p>
+              } @else if (!view.rows) {
+                <p role="alert" i18n="@@ut800.failure">Unspent outputs unavailable.</p>
+              } @else {
+                @if (!view.rows.length) { <p i18n="@@ut800.empty">No outputs returned.</p> }
+                <div class="sources-summary">
+                  <div class="sources-confirmed"><span i18n="@@ut800.ok">Confirmed outputs</span> · {{ view.confirmedCount }}
+                    <strong>{{ view.confirmed | number }} sat</strong></div>
+                  <div class="sources-pending"><span i18n="@@ut800.wait">Pending outputs</span> · {{ view.rows.length - view.confirmedCount }}
+                    <strong>{{ view.pending | number }} sat</strong></div>
+                  @if (!view.stale && view.expected != null) {
+                    <div class="sources-expected">
+                      <span i18n="@@ut800.expected">Balance incl. pending change</span>
+                      <strong>{{ view.expected | number }} sat</strong>
+                    </div>
+                    @if (view.delta === 0 && !view.conflicts.size) {
+                      <div class="sources-match" i18n="@@ut800.match">Output sum matches balance</div>
+                    } @else if (view.delta !== 0) {
+                      <div class="sources-delta">
+                        <span i18n="@@ut800.delta">Returned sum − balance</span>
+                        <strong>{{ view.delta > 0 ? '+' : '' }}{{ view.delta | number }} sat</strong>
+                      </div>
+                    }
+                  }
+                </div>
+                @if (view.stale) {
+                  <p class="source-stale sources-warning" role="status" i18n="@@ut800.stale">Address activity changed. Refresh outputs to compare again.</p>
+                } @else if (view.expected == null) {
+                  <p i18n="@@ut800.unknown">Balance unavailable for comparison.</p>
+                } @else if (view.delta !== 0) {
+                  <p class="sources-warning" i18n="@@ut800.warning">Totals differ. The list may be partial or come from a different snapshot.</p>
+                }
+                @if (view.rows.length) {
+                  <div class="source-covered">
+                    <span i18n="@@ut800.checked">Matched to loaded transactions</span>
+                    <strong>{{ view.verified.size }} / {{ view.rows.length }}</strong>
+                    @if (view.conflicts.size) {
+                      <span class="source-conflicts" role="alert">
+                        <span i18n="@@ut800.conflict">Conflicting outputs</span> · {{ view.conflicts.size }}
+                      </span>
+                    }
+                  </div>
+                }
+                @if (view.missing) {
+                  <p class="source-missing" role="status">
+                    <bdi>{{ view.missing }}</bdi>
+                    <span i18n="@@ut800.missing">Not returned. Spend status is unknown.</span>
+                  </p>
+                }
+                @if (view.rows.length) {
+                  <section class="sources-chart">
+                    <button type="button" class="band-mode" [attr.aria-pressed]="view.byCount" (click)="view.byCount = !view.byCount">
+                      <span i18n="@@ut800.share">Amount share</span> ⇄ <span i18n="@@ut800.count">Output share</span>
+                    </button>
+                    <div class="source-band band-head">
+                      <span i18n="@@ut800.band">Range (sat)</span>
+                      <span>
+                        @if (view.byCount) { <span i18n="@@ut800.count">Output share</span> }
+                        @else { <span i18n="@@ut800.share">Amount share</span> }
+                      </span>
+                      <span>UTXO</span>
+                      <span>sat</span>
+                    </div>
+                    @for (band of view.bands; track band.label) {
+                      <button type="button" class="source-band" [disabled]="!band.items.length"
+                        [attr.aria-pressed]="view.selectedBand === band.label"
+                        (click)="view.choose(view.selectedBand === band.label ? undefined : band.label)">
+                        <span>{{ band.label }}</span>
+                        <span class="band-share">
+                          <span class="band-track"><i [style.width.%]="view.share(band.sum, band.items.length)"></i></span>
+                          <span class="band-ratio">
+                            @if (!view.byCount && !view.confirmed && !view.pending) { — }
+                            @else if (band.sum && view.share(band.sum, band.items.length) < 0.01) { &lt;0.01% }
+                            @else { {{ view.share(band.sum, band.items.length) | number:'1.0-2' }}% }
+                          </span>
+                        </span>
+                        <span>{{ band.items.length | number }}</span>
+                        <span class="band-sum">{{ band.sum | number }}</span>
+                      </button>
+                    }
+                  </section>
+                  <div class="source-tools">
+                    <input type="search" class="source-search" #findOutput maxlength="80" autocomplete="off" spellcheck="false"
+                      [value]="view.query" (input)="view.query = findOutput.value; view.choose(view.selectedBand)"
+                      i18n-aria-label="@@ut800.find" aria-label="TXID, TXID:vout or #block"
+                      i18n-placeholder="@@ut800.find" placeholder="TXID, TXID:vout or #block">
+                    <select class="source-order" #order [value]="view.order" (change)="view.order = order.value; view.choose(view.selectedBand)"
+                      i18n-aria-label="@@ut800.order" aria-label="Sort outputs">
+                      <option value="amount" i18n="@@ut800.largest">Largest first</option>
+                      <option value="recent" i18n="@@ut800.recent">Highest block first</option>
+                      <option value="oldest" i18n="@@ut800.oldest">Lowest block first</option>
+                    </select>
+                  </div>
+                  <div class="source-subtotal">
+                    @if (view.selectedBand) {
+                      <button type="button" (click)="view.choose()" i18n="@@ut800.all">All outputs</button>
+                      {{ view.selectedBand }} sat
+                    }
+                    <strong>{{ view.selectedRows.length }} UTXO · {{ view.subtotal | number }} sat</strong>
+                    @if (view.selectedRows.length) {
+                      <button type="button" class="source-export" (click)="view.save(address.address)" i18n="@@ut800.export">Export selection · CSV ↓</button>
+                    }
+                  </div>
+                  @if (!view.selectedRows.length) {
+                    <p role="status" class="source-empty" i18n="@@ut800.none">No matching outputs in this selection.</p>
+                  }
+                  @if (view.chosen; as selected) {
+                    <div class="source-chosen" aria-live="polite">
+                      <bdi>{{ selected.txid }}:{{ selected.vout }}</bdi>
+                      <strong>{{ selected.value | number }} sat</strong>
+                      <a [routerLink]="['/tx' | relativeUrl, selected.txid]"
+                        [queryParams]="{showFlow:true,trace:'vout-' + selected.vout}" fragment="flow" i18n="@@ut800.origin">Open output ↗</a>
+                      <a [routerLink]="[]" [queryParams]="{sources:'all'}" queryParamsHandling="merge" i18n="@@ut800.clear">Clear selection</a>
+                      @if (view.verified.get(selected); as sourceTx) {
+                        <div class="source-proof">
+                          @if (sourceTx.vout[selected.vout]; as output) {
+                            <span i18n="@@ut800.lock">Locking script</span>
+                            <strong>{{ view.scriptType(output.scriptpubkey) }}</strong>
+                            @if (output.scriptpubkey) {
+                              <span>{{ output.scriptpubkey.length / 2 | number }} B</span>
+                              <bdi class="source-script">{{ output.scriptpubkey }}</bdi>
+                            }
+                          }
+                          <span i18n="@@ut800.whole">Whole transaction</span>
+                          <strong>{{ sourceTx.size | number }} B · {{ sourceTx.fee | number }} sat</strong>
+                        </div>
+                      } @else if (view.conflicts.has(selected)) {
+                        <span class="source-mismatch" i18n="@@ut800.mismatch">Address, amount or block status differs from the source transaction.</span>
+                      } @else {
+                        <span i18n="@@ut800.unchecked">Not verified against loaded transactions.</span>
+                      }
+                    </div>
+                  }
+                  <div class="source-list">
+                    @for (point of view.selectedRows | slice : view.offset : view.offset + view.size; track point.txid + ':' + point.vout) {
+                      <div class="source-item" [class.pinned]="view.chosen === point" [class.conflict]="view.conflicts.has(point)">
+                        <a class="source-origin" [title]="point.txid" [routerLink]="['/tx' | relativeUrl, point.txid]"
+                          [queryParams]="{showFlow:true, trace:'vout-' + point.vout}" fragment="flow">
+                          <bdi>{{ point.txid.slice(0, 8) }}…{{ point.txid.slice(-6) }} · vout {{ point.vout }} ↗</bdi>
+                        </a>
+                        @if (point.status.confirmed) {
+                          <a class="source-height" [routerLink]="['/block' | relativeUrl, point.status.block_hash || point.status.block_height]">
+                            #{{ point.status.block_height }}
+                          </a>
+                        }
+                        @else { <span i18n="@@ut800.pending">Pending</span> }
+                        <strong class="source-amount">{{ point.value | number }} sat</strong>
+                        <a class="source-pin" [routerLink]="[]" [queryParams]="{sources:point.txid + ':' + point.vout}"
+                          queryParamsHandling="merge" [attr.aria-current]="view.chosen === point ? 'true' : null">
+                          <span i18n="@@ut800.pin">Inspect</span>
+                          <span class="source-visually-hidden">{{ point.txid }}, vout {{ point.vout }}</span>
+                        </a>
+                      </div>
+                    }
+                  </div>
+                  @if (view.selectedRows.length > view.size) {
+                    <div class="source-page">
+                      <button type="button" [disabled]="!view.offset" (click)="view.offset = view.offset - view.size" i18n="@@ut800.prev">Previous</button>
+                      <span aria-live="polite">{{ view.offset + 1 }}–{{ view.offset + (view.selectedRows | slice : view.offset : view.offset + view.size).length }} / {{ view.selectedRows.length }}</span>
+                      <button type="button" class="source-next" [disabled]="view.offset + view.size >= view.selectedRows.length"
+                        (click)="view.offset = view.offset + view.size" i18n="@@ut800.next">Next</button>
+                    </div>
+                  }
+                }
+              }
+            }
+          </section>
+        }
+        <ng-template #unknown><dd>—</dd></ng-template>
+      } @else if (activeBalanceTab !== 'btc') {
+        @if (balances$ | async; as data) {
+          @if (data.error) {
+            <div class="notice" role="alert">
+              <span i18n>Balances unavailable.</span>
+              <button class="btn btn-sm btn-outline-primary" type="button" (click)="setActiveBalanceTab(activeBalanceTab)" i18n>Retry</button>
+            </div>
+          } @else {
+            <div class="asset-header">
+              <div class="held-count">
+                <ng-container *ngIf="activeBalanceTab === 'cat20'; else collectionLabel" i18n>Tokens held</ng-container>
+                <ng-template #collectionLabel><ng-container i18n>Collections held</ng-container></ng-template>
+                <b>{{ data.items.length | number }}</b>
+              </div>
+              <div class="asset-index">
+                <span *ngIf="data.height != null"><ng-container i18n>Indexed through block</ng-container> <a [routerLink]="['/block' | relativeUrl, data.height]">#{{ data.height }}</a></span>
+                @if (data.height != null && stateService.latestBlockHeight > data.height) {
+                  <span class="held-gap"><ng-container i18n="@@polish17.address.behind">Blocks behind tip</ng-container> · {{ stateService.latestBlockHeight - data.height | number }}</span>
+                }
+              </div>
+              <button class="refresh-holdings" type="button" [disabled]="refreshing" (click)="refreshBalances()">
+                @if (refreshing) { <span i18n="@@polish17.address.reading">Refreshing…</span> }
+                @else { <span i18n="@@polish17.address.refresh">Refresh</span> }
+              </button>
+            </div>
+            @if (data.stale) {
+              <div class="held-alert" role="status">
+                @if (data.stale === 'older') { <span i18n="@@polish17.address.older">The index returned an earlier block. Showing the previous balances.</span> }
+                @else { <span i18n="@@polish17.address.failed">Refresh failed. Showing the previous balances.</span> }
+              </div>
+            }
+            @if (data.items.length || assetQuery || assetScope !== 'all') {
+              <div class="balance-controls">
+                <input #filter class="asset-filter" type="search" [value]="assetQuery" autocomplete="off" spellcheck="false" maxlength="128"
+                  (input)="filterBalances(filter.value, data.items)" (keydown)="openHolding($event, data.items)"
+                  i18n-placeholder="@@night.block.assetSearch" placeholder="Name, symbol, asset ID or script hash"
+                  i18n-aria-label="@@night.block.assetSearch" aria-label="Name, symbol, asset ID or script hash">
+                @if (assetQuery) {
+                  <button class="clear-asset" type="button" (click)="filterBalances('', data.items); filter.focus()"
+                    i18n="@@wave.block.clearQuery">Clear search</button>
+                }
+                <small aria-live="polite">
+                  @if (activeBalanceTab === 'cat721') {
+                    <b class="held-total"><ng-container i18n="@@polish17.address.pieces">Items in matches</ng-container> · {{ collectibleTotal }}</b>
+                  }
+                  @if (visibleAssets.length > balancePageSize) {
+                    {{ (balancePage - 1) * balancePageSize + 1 }}–{{ balancePage === balancePageCount ? visibleAssets.length : balancePage * balancePageSize }} / {{ visibleAssets.length }}
+                  } @else {
+                    {{ visibleAssets.length }} / {{ data.items.length }}
+                  }
+                </small>
+                <button type="button" class="export-assets" [disabled]="!visibleAssets.length" (click)="exportHoldings(data)"
+                  i18n="@@polish14.address.export">Export matches · CSV</button>
+              </div>
+              @if (zeroCount || similarAssets.size || assetScope !== 'all' || assetOrder !== 'index') {
+                <div class="held-scopes">
+                  @if (zeroCount || assetScope === 'zero' || assetScope === 'positive') {
+                    <button type="button" class="held-positive" [attr.aria-pressed]="assetScope === 'positive'" (click)="chooseScope('positive', data.items)">
+                      <span i18n="@@polish17.address.positive">Nonzero</span> {{ data.items.length - zeroCount }}
+                    </button>
+                    <button type="button" class="held-zero" [attr.aria-pressed]="assetScope === 'zero'" (click)="chooseScope('zero', data.items)">
+                      <span i18n="@@polish17.address.zero">Zero</span> {{ zeroCount }}
+                    </button>
+                  }
+                  @if (similarAssets.size || assetScope === 'similar') {
+                    <button type="button" class="held-similar" [attr.aria-pressed]="assetScope === 'similar'" (click)="chooseScope('similar', data.items)">
+                      <span i18n="@@polish17.address.similar">Shared name or symbol</span> {{ similarAssets.size }}
+                    </button>
+                  }
+                  @if (assetScope !== 'all' || assetOrder !== 'index') {
+                    <button type="button" class="held-reset" (click)="resetAssets(data.items); filter.focus()" i18n="@@polish17.address.reset">Reset all</button>
+                  }
+                </div>
+              }
+            }
+            <table *ngIf="visibleAssets.length; else emptyBalance" class="assets">
+              <thead>
+                <tr>
+                  <th [attr.aria-sort]="assetOrder === 'name' ? 'ascending' : 'none'">
+                    <button type="button" class="held-by-name" (click)="sortAssets('name', data.items)" i18n-title="@@polish17.address.name" title="Sort by name">
+                      <span i18n>Asset</span> {{ assetOrder === 'name' ? '↑' : '↕' }}
+                    </button>
+                  </th>
+                  <th class="script" i18n>Contract</th>
+                  <th [attr.aria-sort]="assetOrder === 'largest' ? 'descending' : assetOrder === 'smallest' ? 'ascending' : 'none'">
+                    @if (activeBalanceTab === 'cat20') {
+                      <button type="button" class="base-toggle" [attr.aria-pressed]="baseUnits" (click)="baseUnits = !baseUnits">
+                        @if (baseUnits) { <span i18n="@@night.block.baseUnits">Base units</span> }
+                        @else { <span i18n="address.confirmed-balance">Confirmed balance</span> }
+                        ⇄
+                      </button>
+                    } @else { <span i18n="address.confirmed-balance">Confirmed balance</span> }
+                    <button type="button" class="held-by-size" (click)="sortAssets(assetOrder === 'largest' ? 'smallest' : assetOrder === 'smallest' ? 'index' : 'largest', data.items)"
+                      i18n-title="@@polish17.address.order" title="Sort by display quantity, not value"
+                      i18n-aria-label="@@polish17.address.order" aria-label="Sort by display quantity, not value">
+                      {{ assetOrder === 'largest' ? '↓' : assetOrder === 'smallest' ? '↑' : '↕' }}
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (asset of visibleAssets | slice:(balancePage - 1) * balancePageSize:balancePage * balancePageSize; track asset.id) {
+                  <tr [attr.data-holding]="asset.id">
+                    <td>
+                      <a class="asset" [id]="'holding-' + asset.id" [routerLink]="activeBalanceTab === 'cat20' ? ['/cat20' | relativeUrl, asset.id] : ['/collections' | relativeUrl]"
+                        [queryParams]="activeBalanceTab === 'cat721' ? { id: asset.id } : null" [title]="asset.id">
+                        <app-token-icon *ngIf="activeBalanceTab === 'cat20'" [tokenId]="asset.id" [symbol]="asset.symbol" [name]="asset.name" [size]="32"></app-token-icon>
+                        <span>
+                          @if (asset.name || asset.symbol) { <strong>{{ asset.name || asset.symbol }}</strong> }
+                          @else { <strong i18n="@@polish14.address.unnamed">Unnamed asset</strong> }
+                          <span *ngIf="asset.symbol && asset.symbol !== asset.name"> ({{ asset.symbol }})</span>
+                          <small><bdi dir="ltr">{{ asset.id | shortenString : 16 }}</bdi>
+                            @if (similarAssets.has(asset.id)) { <span class="held-flag" i18n="@@polish17.address.shared">Check ID</span> }
+                          </small>
+                        </span>
+                      </a>
+                    </td>
+                    <td class="script">
+                      <a *ngIf="asset.hash" [routerLink]="['/contract' | relativeUrl, asset.hash]" [title]="asset.hash">{{ asset.hash | shortenString : 18 }}</a>
+                    </td>
+                    <td class="holding-value">
+                      <a class="compact-contract" *ngIf="asset.hash" [routerLink]="['/contract' | relativeUrl, asset.hash]" [title]="asset.hash"
+                        [attr.aria-describedby]="'holding-' + asset.id"><span i18n="@@polish14.address.contract">Contract</span> ↗</a>
+                      <button type="button" class="held-review" title="Inspect quantity and IDs" i18n-title="@@polish17.address.inspect" [attr.aria-expanded]="expandedAsset === asset.id"
+                        [attr.aria-describedby]="'holding-' + asset.id" (click)="expandedAsset = expandedAsset === asset.id ? '' : asset.id">
+                        <span class="asset-quantity" dir="ltr">{{ baseUnits ? asset.raw : asset.balance }}</span>
+                        <span aria-hidden="true">{{ expandedAsset === asset.id ? '▴' : '▾' }}</span>
+                      </button>
+                      @if (asset.previous) {
+                        <div class="held-prev"><span i18n="@@polish17.address.previous">Previous quantity</span> · {{ asset.previous }}</div>
+                      }
+                      @if (expandedAsset === asset.id) {
+                        <div class="held-details">
+                          @if (similarAssets.has(asset.id)) { <div class="held-warning" i18n="@@polish17.address.check">Another asset uses this name or symbol. Compare the ID and contract.</div> }
+                          <div><span i18n="@@polish17.address.id">Asset ID</span><app-clipboard [text]="asset.id" size="large"></app-clipboard></div>
+                          <bdi class="held-id" dir="ltr">{{ asset.id }}</bdi>
+                          <div><span i18n="@@polish17.address.script">Contract script hash</span><app-clipboard [text]="asset.hash" size="large"></app-clipboard></div>
+                          <bdi class="held-hash" dir="ltr">{{ asset.hash }}</bdi>
+                          @if (activeBalanceTab === 'cat20') {
+                            <div class="held-decimals"><span i18n="@@polish17.address.precision">Decimals</span> · {{ asset.decimals }}</div>
+                            <span i18n="@@night.block.baseUnits">Base units</span>
+                            <bdi class="held-raw" dir="ltr">{{ asset.raw }}</bdi>
+                            <span i18n="@@polish17.address.display">Display quantity</span>
+                            <bdi class="held-display" dir="ltr">{{ asset.balance }}</bdi>
+                          }
+                        </div>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+            <ng-template #emptyBalance>
+              @if (data.items.length) {
+                <div class="notice no-assets" role="status" i18n="@@night.block.noAsset">No matching assets.</div>
+              } @else {
+                <div class="notice" *ngIf="activeBalanceTab === 'cat721'; else noTokens" i18n>No CAT721 collections found.</div>
+                <ng-template #noTokens><div class="notice" i18n>No CAT20 tokens found.</div></ng-template>
+              }
+            </ng-template>
+            @if (balancePageCount > 1) {
+              <nav #pager class="pagination-container" aria-label="Asset pages" i18n-aria-label="@@address.assetPages">
+                @if (balancePageCount > 3) {
+                  <button type="button" class="boundary" [disabled]="balancePage === 1" (click)="goToBalancePage(1, pager)"
+                    aria-label="First page" i18n-aria-label="@@address.firstPage">«</button>
+                }
+                <button type="button" [disabled]="balancePage === 1" (click)="goToBalancePage(balancePage - 1, pager)"
+                  aria-label="Previous page" i18n-aria-label="@@address.previousPage">‹</button>
+                @for (page of balancePages; track page) {
+                  <button type="button" [attr.aria-current]="page === balancePage ? 'page' : null"
+                    (click)="goToBalancePage(page, pager)">{{ page }}</button>
+                }
+                <button type="button" [disabled]="balancePage === balancePageCount" (click)="goToBalancePage(balancePage + 1, pager)"
+                  aria-label="Next page" i18n-aria-label="@@address.nextPage">›</button>
+                @if (balancePageCount > 3) {
+                  <button type="button" class="boundary" [disabled]="balancePage === balancePageCount"
+                    (click)="goToBalancePage(balancePageCount, pager)" aria-label="Last page" i18n-aria-label="@@address.lastPage">»</button>
+                }
+              </nav>
+            }
+          }
+        } @else {
+          <div class="notice" role="status" i18n>Loading balances…</div>
+        }
+      }
+    </section>
+  </ng-template>
+
+  <ng-template [ngIf]="!isLoadingAddress && !error && address">
     <ng-container *ngIf="hasTapTree">
       <br>
       <div class="title-tx">
@@ -162,7 +472,7 @@
       </div>
     </ng-container>
 
-    <ng-container *ngIf="(stateService.backend$ | async) === 'esplora' && address && transactions && transactions.length > 2">
+    <ng-container *ngIf="(stateService.backend$ | async) === 'esplora' && address && !address.electrum && transactions && transactions.length > 2">
       <br>
       <div class="title-tx">
         <h2 class="text-left" i18n="address.balance-history">Balance History</h2>
@@ -183,7 +493,7 @@
       </div>
     </ng-container>
 
-    <ng-container *ngIf="(stateService.backend$ | async) === 'esplora' && address && utxos && utxos.length > 2">
+    <ng-container *ngIf="(stateService.backend$ | async) === 'esplora' && address && !address.electrum && utxos && utxos.length > 2">
       <br>
       <div class="title-tx">
         <h2 class="text-left" i18n="address.unspent-outputs">Unspent Outputs</h2>
@@ -197,43 +507,485 @@
       </div>
     </ng-container>
 
-    <br>
+    @if (utxoError && (stateService.backend$ | async) === 'esplora') {
+      <div class="box notice utxo-read-error" role="alert">
+        <span i18n="@@address.outputsFailed">Couldn’t load the unspent outputs chart.</span>
+        <button type="button" class="btn btn-outline-info btn-sm" (click)="loadUtxos()" i18n>Retry</button>
+      </div>
+    }
 
-    <!-- Transaction Type Tabs -->
-    <div class="transaction-tabs-wrapper" style="margin-bottom: 10px;">
-      <button class="btn btn-sm balance-tab-btn" [class.active]="activeTransactionTab === 'all'" (click)="setActiveTransactionTab('all')">
-        Transactions
-      </button>
-      <button class="btn btn-sm balance-tab-btn" [class.active]="activeTransactionTab === 'cat20'" (click)="setActiveTransactionTab('cat20')">
-        CAT20 Transactions
-      </button>
+    <div class="activity">
+      <h2 i18n>Transactions</h2>
+      <div class="transaction-tabs-wrapper">
+        <button type="button" [attr.aria-pressed]="activeTransactionTab === 'all'" (click)="setActiveTransactionTab('all')">
+          <ng-container i18n>All</ng-container>
+          <span>{{ mempoolStats.tx_count + chainStats.tx_count | number }}</span>
+        </button>
+        <button type="button" class="ledger-toggle" *ngIf="transactions?.length"
+          [attr.aria-pressed]="activeTransactionTab === 'ledger'" (click)="setActiveTransactionTab('ledger')">
+          @if (network === 'testnet') {t}<ng-container i18n="@@night.block.ledger">BTC changes</ng-container>
+        </button>
+        <button type="button" [attr.aria-pressed]="activeTransactionTab === 'cat20'" (click)="setActiveTransactionTab('cat20')">
+          <ng-container *ngIf="isContract; else cat20Tab" i18n>CAT20 as owner</ng-container>
+          <ng-template #cat20Tab>CAT20</ng-template>
+          <span *ngIf="cat20TransactionsTotal">{{ cat20TransactionsTotal | number }}</span>
+        </button>
+      </div>
     </div>
 
-    <!-- Transaction Title -->
-    <div class="title-tx" *ngIf="activeTransactionTab === 'all'">
-      <h2 class="text-left">
-        <ng-template [ngIf]="!transactions?.length">&nbsp;</ng-template>
-        <ng-template i18n="X of X Address Transaction" [ngIf]="transactions?.length === 1">{{ (transactions?.length | number) || '?' }} of {{ mempoolStats.tx_count + chainStats.tx_count | number }} transaction</ng-template>
-        <ng-template i18n="X of X Address Transactions (Plural)" [ngIf]="transactions?.length > 1">{{ (transactions?.length | number) || '?' }} of {{ mempoolStats.tx_count + chainStats.tx_count | number }} transactions</ng-template>
-      </h2>
-    </div>
+    <div class="box notice" *ngIf="activeTransactionTab === 'all' && !isLoadingTransactions && !transactions?.length && !retryLoadMore" i18n>No transactions found.</div>
 
-    <div class="title-tx" *ngIf="activeTransactionTab === 'cat20'">
-      <h2 class="text-left">
-        <ng-template [ngIf]="!cat20Transactions?.length">&nbsp;</ng-template>
-        <ng-template [ngIf]="cat20Transactions?.length === 1">{{ (cat20Transactions?.length | number) || '?' }} of {{ cat20TransactionsTotal | number }} CAT20 transaction</ng-template>
-        <ng-template [ngIf]="cat20Transactions?.length > 1">{{ (cat20Transactions?.length | number) || '?' }} of {{ cat20TransactionsTotal | number }} CAT20 transactions</ng-template>
-      </h2>
-    </div>
+    @if (activeTransactionTab !== 'ledger') {
+      @if (activeLabels.state.failed) {
+        <div class="address-labels-error" role="status">
+          <span i18n="@@address.tokenLabelsUnavailable">Some CAT20 token details are unavailable.</span>
+          <button type="button" class="btn btn-outline-info btn-sm" (click)="activeLabels.retry()" i18n>Retry</button>
+        </div>
+      } @else if (activeLabels.state.pending) {
+        <div class="address-labels-pending" role="status" i18n="@@address.tokenLabelsPending">Loading CAT20 token details…</div>
+      }
+    }
+
+    @if (activeTransactionTab === 'all' && previewRows.length) {
+      <section class="box history-preview">
+        <div role="status">
+          <strong i18n="@@address.historyPreview">Latest 3 confirmed transactions</strong>
+          @if (isLoadingTransactions) {
+            <span i18n="@@address.historyLoading">Loading inputs and outputs…</span>
+          } @else {
+            <span i18n="@@address.historySummary">Summary only</span>
+          }
+        </div>
+        @for (row of previewRows; track row.txid) {
+          <a [routerLink]="['/tx' | relativeUrl, row.txid]" [title]="row.txid"
+            [attr.aria-label]="row.txid + ' · #' + row.height">
+            <bdi>{{ row.txid.slice(0, 10) }}…{{ row.txid.slice(-8) }}</bdi>
+            <span>#{{ row.height }}</span>
+          </a>
+        }
+      </section>
+    }
 
     <!-- All Transactions -->
-    <ng-container *ngIf="activeTransactionTab === 'all'">
-      <app-transactions-list [transactions]="transactions" [showConfirmations]="true" [addresses]="[address.address]" (loadMore)="loadMore()"></app-transactions-list>
+    <ng-container *ngIf="activeTransactionTab !== 'cat20'">
+      @if (activeTransactionTab === 'ledger') {
+        <section class="ledger">
+          <div class="ledger-head">
+            <span i18n="@@night.block.loaded">Loaded transactions</span>
+            <strong>{{ ledger.entries.length | number }} / {{ mempoolStats.tx_count + chainStats.tx_count | number }}</strong>
+            <button class="export-ledger" type="button" [disabled]="!ledger.filtered.length"
+              (click)="ledger.exportStatement(addressString, network)" i18n="@@night.block.statement">Export results</button>
+          </div>
+          @if (ledger.lifetimes.length) {
+            <details class="utxo-ages" #ages>
+              <summary>
+                <span i18n="@@wave.block.lifetimes">Output lifetimes in loaded history</span> · {{ ledger.lifetimes.length }}
+              </summary>
+              <p i18n="@@wave.block.ageInfo">Block height difference from creation to spend. Only confirmed pairs in the loaded history are shown.</p>
+              <div class="age-bins">
+                <div class="calendar-tools age-tools">
+                  <span i18n="@@orbit.block.hist">All confirmed pairs by block gap</span>
+                  <select #units class="bin-units" [value]="ledger.byAmount ? 'sat' : 'pairs'" (change)="ledger.byAmount = units.value === 'sat'"
+                    aria-label="Bar units" i18n-aria-label="@@orbit.block.barUnits">
+                    <option value="pairs" i18n="@@orbit.block.pairs">Pairs</option>
+                    <option value="sat">sat</option>
+                  </select>
+                </div>
+                @for (bin of ledger.bins; track bin.start) {
+                  <button type="button" class="age-bin" [attr.aria-pressed]="ledger.chosenBin === $index"
+                    (click)="ledger.applyBin($index)" [disabled]="!bin.count">
+                    <small>{{ bin.start | number }}@if (bin.end) {–{{ bin.end | number }}}</small>
+                    <span><i [style.width.%]="ledger.byAmount ? bin.share : 100 * bin.count / ledger.largestBin"></i></span>
+                    <b>{{ ledger.byAmount ? bin.amount : (bin.count | number) }}</b>
+                  </button>
+                }
+              </div>
+              <div class="calendar-tools age-tools">
+                <select class="age-range" #range [value]="ledger.ageRange" (change)="ledger.filterAge(range.value)"
+                  i18n-aria-label="@@wave.block.ageFilter" aria-label="Filter lifetimes">
+                  <option *ngIf="ledger.ageRange === 'manual'" value="manual" selected i18n="@@orbit.block.manual">Custom interval</option>
+                  <option *ngIf="ledger.ageRange === 'bin'" value="bin" selected i18n="@@orbit.block.thisBin">Selected interval</option>
+                  <option value="all" i18n="@@wave.block.allAge">All confirmed pairs</option>
+                  <option value="same" i18n="@@wave.block.sameAge">Same block</option>
+                  <option value="later" i18n="@@wave.block.later">Later block</option>
+                </select>
+                <span aria-live="polite">{{ ledger.ageRows.length }} / {{ ledger.lifetimes.length }}</span>
+                <span i18n="@@orbit.block.pairedTotal">Paired output sum</span>
+                <b class="age-sum">{{ ledger.ageTotal }} sat</b>
+              </div>
+              <form class="calendar-tools age-tools age-limits" (submit)="$event.preventDefault(); ledger.narrow(min.value, max.value)">
+                <span i18n="@@orbit.block.inclusive">Block gap · inclusive</span>
+                <input #min class="age-low" [value]="ledger.minAge" inputmode="numeric" maxlength="16" placeholder="0"
+                  aria-label="Minimum block gap" i18n-aria-label="@@orbit.block.minAge">
+                –
+                <input #max class="age-high" [value]="ledger.limitAge" inputmode="numeric" maxlength="16" [placeholder]="ledger.lifetimes[0].age"
+                  aria-label="Maximum block gap" i18n-aria-label="@@orbit.block.maxAge">
+                <button type="submit" class="age-apply" i18n="@@orbit.block.apply">Apply</button>
+                @if (ledger.ageError) {
+                  <span class="age-error" role="alert" i18n="@@orbit.block.ageError">Enter two whole numbers, starting with the smaller one or zero.</span>
+                }
+              </form>
+              @if (!ledger.ageRows.length) {
+                <p class="age-empty" role="status" i18n="@@orbit.block.ageEmpty">No confirmed pairs in this interval.</p>
+              }
+              @if (ledger.ageRows.length) {
+                <div class="calendar-tools age-tools age-stats">
+                  <select #sortAge class="age-sort" [value]="ledger.ageOrder" (change)="ledger.orderAges(sortAge.value)"
+                    aria-label="Order pairs" i18n-aria-label="@@orbit.block.order">
+                    <option value="old" i18n="@@orbit.block.longest">Longest first</option>
+                    <option value="young" i18n="@@orbit.block.shortest">Shortest first</option>
+                    <option value="value" i18n="@@orbit.block.largest">Highest amount first</option>
+                  </select>
+                  <button type="button" class="age-save" (click)="ledger.exportPairs(addressString)" i18n="@@orbit.block.pairCSV">Export pairs · CSV</button>
+                  <span i18n="@@orbit.block.ranks">Block gap · nearest rank</span>
+                  P50 <b class="age-p50">{{ ledger.p50 | number }}</b>
+                  P90 <b class="age-p90">{{ ledger.p90 | number }}</b>
+                </div>
+              }
+              <div class="age-rail">
+                @for (life of ledger.ageRows; track life.origin.txid + ':' + life.index) {
+                  <div class="age-entry">
+                    <a class="life-start" [routerLink]="['/tx' | relativeUrl, life.origin.txid]"
+                      [queryParams]="{showFlow:true,trace:'vout-' + life.index}" fragment="flow" [title]="life.origin.txid">#{{ life.origin.height }}</a>
+                    <span class="age-bar"><i [style.width.%]="100 * life.age / ledger.maxAge"></i></span>
+                    <a [routerLink]="['/tx' | relativeUrl, life.spender.txid]"
+                      [queryParams]="{showFlow:true,trace:life.input}" fragment="flow" [title]="life.spender.txid">#{{ life.spender.height }}</a>
+                    <strong class="lifetime-delta">Δ <span class="age">{{ life.age | number }}</span></strong>
+                    <span class="age-amount">{{ life.value | number }} sat</span>
+                    <button class="inspect-lifetime" type="button" (click)="ledger.inspectLifetime(life); ages.open = false"
+                      i18n="@@wave.block.inspectLife">Show both</button>
+                  </div>
+                }
+              </div>
+            </details>
+          }
+          @if (ledger.months.length && ledger.status !== 'pending') {
+            <div class="calendar-tools">
+              <span i18n="@@night.block.calendar">Confirmed by day · UTC</span>
+              <select class="month-view" #month (change)="ledger.showMonth(month.value); ledger.selectDay('')"
+                i18n-aria-label="@@night.block.month" aria-label="Month">
+                @for (value of ledger.months; track value) {
+                  <option [value]="value" [selected]="value === ledger.selectedMonth">{{ value }}</option>
+                }
+              </select>
+              @if (ledger.selectedDay) {
+                <button type="button" class="all-dates" (click)="ledger.selectDay('')" i18n="@@night.block.allDates">All dates</button>
+              }
+            </div>
+            <div class="day-grid">
+              @for (week of ledger.weekdays; track week) {
+                <span class="day-name">{{ week | date:'EEE':'UTC' }}</span>
+              }
+              @for (day of ledger.days; track day.key) {
+                <button type="button" [style.background-color]="day.color" [disabled]="!day.count && day.key !== ledger.selectedDay"
+                  [style.--first-day]="$first ? ledger.weekStart : null"
+                  [attr.aria-pressed]="day.key === ledger.selectedDay" [attr.aria-label]="day.key + ' · ' + day.count + ' TX'"
+                  [title]="day.key + ' · ' + day.count + ' TX'" (click)="ledger.selectDay(day.key === ledger.selectedDay ? '' : day.key)">
+                  {{ day.day }}
+                </button>
+              }
+            </div>
+          }
+          <div class="calendar-tools results">
+            <select class="direction" #direction [value]="ledger.direction" (change)="ledger.filterRows(direction.value)"
+              i18n-aria-label="@@night.block.direction" aria-label="Net change">
+              <option value="all" i18n="@@night.block.allFlow">All changes</option>
+              <option value="in" i18n="@@night.block.gain">Net inflow</option>
+              <option value="out" i18n="@@night.block.loss">Net outflow</option>
+              <option value="even" i18n="@@night.block.noFlow">No net change</option>
+              <option value="unknown" i18n="@@polish14.address.unresolved">Unknown change</option>
+            </select>
+            <select class="ledger-status" #state [value]="ledger.status" (change)="ledger.setStatus(state.value)"
+              i18n-aria-label="@@polish14.address.state" aria-label="Confirmation status">
+              <option value="all" i18n="@@polish14.address.all">All statuses</option>
+              <option value="confirmed" i18n="@@polish14.address.confirmed">Confirmed</option>
+              <option value="pending" i18n="@@night.block.pending">Pending</option>
+            </select>
+            <input class="ledger-find" type="search" #find [value]="ledger.query" (input)="ledger.search(find.value)" maxlength="80"
+              autocomplete="off" autocapitalize="off" spellcheck="false"
+              (keydown)="inspectMatch($event)"
+              i18n-placeholder="@@polish14.address.find" placeholder="#height or #start–end, txid, txid:index"
+              i18n-aria-label="@@polish14.address.find" aria-label="#height or #start–end, txid, txid:index">
+            @if (ledger.query) {
+              <button class="clear-query" type="button" (click)="ledger.search(''); find.focus()" i18n="@@wave.block.clearQuery">Clear search</button>
+            }
+            @if (ledger.status !== 'all' || ledger.direction !== 'all' || ledger.selectedDay) {
+              <button class="ledger-reset" type="button" (click)="ledger.reset(); find.focus()" i18n="@@polish14.address.reset">Reset filters</button>
+            }
+            <span aria-live="polite">
+              {{ ledger.filtered.length | number }} TX
+              @if (ledger.netTotal != null) {
+                · <span i18n="@@night.block.net">Net</span> <b class="net-total">{{ ledger.netTotal }}</b> sat
+              }
+            </span>
+          </div>
+          @if (ledger.filtered.length) {
+            <div class="calendar-tools gross">
+              <span i18n="@@pulse.block.gross">Matching outputs</span>
+              <b class="gain gross-in">{{ ledger.receivedTotal ?? '—' }} sat</b>
+              <span i18n="@@pulse.block.outgoing">Matching inputs</span>
+              <b class="loss gross-out">{{ ledger.spentTotal ?? '—' }} sat</b>
+            </div>
+            @if (ledger.audit; as audit) {
+              @if (audit.valid) {
+                <details class="reconcile" [open]="openAudit">
+                  <summary>
+                    <span i18n="@@ledger600.check">Reconcile sample net change</span>
+                    <span class="audit-summary">
+                      <span i18n="@@ledger600.cancelled">Pairs</span>
+                      <span class="paired-count">{{ audit.groups.paired.length | number }}</span>
+                    </span>
+                  </summary>
+                  <div class="audit-body">
+                    <div class="audit-scope">
+                      <b>{{ ledger.filtered.length | number }} / {{ ledger.entries.length | number }} <span i18n="@@ledger600.loaded">TX loaded</span></b>
+                      <span class="audit-total">{{ (mempoolStats.tx_count + chainStats.tx_count | number) ?? '—' }} <span i18n="@@ledger600.total">TX on record</span></span>
+                      @if (audit.pending) {
+                        <span class="audit-pending audit-outside">{{ audit.pending | number }} <span i18n="@@ledger600.pending">pending</span></span>
+                      }
+                      <span class="audit-links">
+                        <a #auditView class="audit-route" [routerLink]="[]" [queryParams]="{audit: ledger.auditHeight || 'outputs'}"
+                          target="_blank" rel="noopener">
+                          @if (ledger.auditHeight) {
+                            <span i18n="@@ledger600.heightView">Loaded at</span> #{{ ledger.auditHeight }}
+                          } @else { <span i18n="@@ledger600.view">Unfiltered view</span> }
+                        </a>
+                        <app-clipboard [text]="auditView.href"></app-clipboard>
+                      </span>
+                      <span i18n="@@ledger600.scope">Within these results only. An output with no matching input may have been spent elsewhere.</span>
+                    </div>
+                    <div class="audit-math" dir="ltr">
+                      <div><span i18n="@@ledger600.created">Created only</span><b class="gain">{{ audit.sums.credit.toLocaleString() }}</b></div>
+                      <i>−</i>
+                      <div><span i18n="@@ledger600.used">Spent only</span><b class="loss">{{ audit.sums.debit.toLocaleString() }}</b></div>
+                      <i>=</i>
+                      <div><span i18n="@@ledger600.delta">Net change (sat)</span><b>{{ audit.net }}</b></div>
+                    </div>
+                    <span i18n="@@ledger600.remove">Deducted from each side for paired outputs</span>
+                    <b class="paired-sum">{{ audit.sums.paired.toLocaleString() }} sat</b>
+                    <div class="audit-tabs">
+                      <button type="button" class="audit-credit" [attr.aria-pressed]="audit.side === 'credit'" (click)="audit.show('credit')">
+                        <span i18n="@@ledger600.created">Created only</span> · {{ audit.groups.credit.length | number }}
+                      </button>
+                      <button type="button" class="audit-debit" [attr.aria-pressed]="audit.side === 'debit'" (click)="audit.show('debit')">
+                        <span i18n="@@ledger600.used">Spent only</span> · {{ audit.groups.debit.length | number }}
+                      </button>
+                      <button type="button" class="audit-paired" [attr.aria-pressed]="audit.side === 'paired'" (click)="audit.show('paired')">
+                        <span i18n="@@ledger600.pairs">Paired</span> · {{ audit.groups.paired.length | number }}
+                      </button>
+                      <button type="button" class="audit-export"
+                        (click)="audit.export(addressString, ledger.filtered.length, ledger.entries.length)"
+                        i18n="@@ledger600.export">All groups · CSV</button>
+                    </div>
+                    @if (audit.current.length > audit.size) {
+                      <div class="audit-page">
+                        <button type="button" class="audit-prev" [disabled]="!audit.offset"
+                          (click)="audit.offset = audit.offset - audit.size" i18n="@@ledger600.prev">Previous</button>
+                        <span aria-live="polite">{{ audit.offset + 1 }}–{{ audit.end }} / {{ audit.current.length }}</span>
+                        <button type="button" class="audit-next" [disabled]="audit.end >= audit.current.length"
+                          (click)="audit.offset = audit.offset + audit.size" i18n="@@ledger600.next">Next</button>
+                      </div>
+                    }
+                    @for (point of audit.current | slice:audit.offset:audit.end; track point.key) {
+                      <div class="audit-row">
+                        @if (point.side === 'debit') {
+                          @if (point.outsideOrigin) {
+                            <span class="audit-outside audit-origin-note" i18n="@@ledger600.origin">Created outside results</span>
+                          } @else {
+                            <span class="audit-outside audit-origin-note" i18n="@@ledger600.notLoaded">Creation not loaded</span>
+                          }
+                        }
+                        <span class="audit-port">
+                        <a class="audit-source" [title]="point.key" [routerLink]="['/tx' | relativeUrl, point.origin.txid]"
+                          [queryParams]="{showFlow:true,trace:'vout-' + point.origin.index}" fragment="flow">
+                          {{ point.origin.txid | shortenString : 16 }} · vout {{ point.origin.index }}
+                        </a>
+                        @if (point.origin.height != null) {
+                          <a class="audit-origin-block" [routerLink]="['/block' | relativeUrl, point.origin.height]">#{{ point.origin.height }}</a>
+                        } @else if (point.origin.pending) {
+                          <span class="audit-outside" i18n="@@night.block.pending">Pending</span>
+                        }
+                        </span>
+                        @if (point.spend || point.remote; as spend) {
+                          @if (point.side === 'credit' && !point.remote) {
+                            <span class="audit-outside" i18n="@@ledger600.outside">Spent outside results</span>
+                          }
+                          <span class="audit-port">
+                          <a class="audit-spend" [title]="spend.txid" [routerLink]="['/tx' | relativeUrl, spend.txid]"
+                            [queryParams]="{showFlow:true,trace:'vin-' + spend.index}" fragment="flow">
+                            → {{ spend.txid | shortenString : 16 }} · vin {{ spend.index }}
+                          </a>
+                          @if (spend.height != null) {
+                            <a class="audit-spend-block" [routerLink]="['/block' | relativeUrl, spend.height]">#{{ spend.height }}</a>
+                          } @else if (spend.pending) {
+                            <span class="audit-outside audit-spend-pending" i18n="@@night.block.pending">Pending</span>
+                          }
+                          </span>
+                        }
+                        @if (point.side === 'credit' && !point.spend) {
+                          <span class="audit-lookup" aria-live="polite">
+                            @switch (point.lookup) {
+                              @case ('unspent') { <span class="gain audit-unspent" i18n="@@ledger600.unspent">Unspent at lookup</span> }
+                              @case ('spent') {
+                                @if (point.remote?.pending) {
+                                  <span class="audit-outside audit-mempool" i18n="@@ledger600.mempool">Spend pending at lookup</span>
+                                } @else { <span i18n="@@ledger600.spent">Spent at lookup</span> }
+                              }
+                              @case ('unknown') { <span class="audit-outside audit-unknown" i18n="@@ledger600.unknown">Status unavailable</span> }
+                            }
+                            @if (point.checkedAt) {
+                              <time class="audit-asof" [attr.datetime]="(point.checkedAt | date:'yyyy-MM-ddTHH:mm:ss':'UTC':'en-US') + 'Z'">
+                                {{ point.checkedAt | date:'yyyy-MM-dd HH:mm:ss':'UTC' }} UTC
+                              </time>
+                            }
+                            <button type="button" class="audit-check" [disabled]="!!checking" (click)="checkSpend(point)">
+                              @if (checking === point) { <span i18n="@@ledger600.checking">Checking…</span> }
+                              @else if (point.lookup === 'unknown') { <span i18n="@@ledger600.retry">Retry</span> }
+                              @else if (point.lookup) { <span i18n="@@ledger600.refresh">Refresh</span> }
+                              @else { <span i18n="@@ledger600.checkSpend">Check spend status</span> }
+                            </button>
+                          </span>
+                        }
+                        <b class="audit-amount">{{ point.amount | number }} sat</b>
+                      </div>
+                    } @empty {
+                      <span role="status" class="audit-empty" i18n="@@ledger600.empty">No outputs in this group.</span>
+                    }
+                  </div>
+                </details>
+              } @else {
+                <p class="audit-issue" role="status" i18n="@@ledger600.conflict">Output records conflict or contain invalid values. Reconciliation is unavailable.</p>
+              }
+            } @else {
+              <p class="audit-issue audit-missing" role="status" i18n="@@ledger600.missing">Incomplete inputs or outputs. The net change is unknown.</p>
+            }
+            <section class="net-wave">
+              <div class="calendar-tools peak-controls">
+                <span i18n="@@pulse.block.flowWave">Net per transaction · reverse table order</span>
+                <button type="button" class="peak-in" [disabled]="ledger.inflow < 0" (click)="ledger.reveal(ledger.inflow, axis)" i18n="@@pulse.block.inPeak">Largest increase</button>
+                <button type="button" class="peak-out" [disabled]="ledger.outflow < 0" (click)="ledger.reveal(ledger.outflow, axis)" i18n="@@pulse.block.outPeak">Largest decrease</button>
+              </div>
+              <div class="net-axis" #axis>
+                @for (item of ledger.wave; track item.txid; let i = $index) {
+                  <button class="net-point" type="button" [class.within]="i >= ledger.from && i <= ledger.until" [class.pivot]="i === ledger.anchor" [class.above]="item.net > 0" [class.below]="item.net < 0"
+                    [attr.aria-pressed]="ledger.cursor === i" [title]="item.txid"
+                    [attr.tabindex]="ledger.cursor === i ? 0 : -1" (keydown)="ledger.movePoint($event, axis, i)"
+                    [attr.aria-label]="item.txid.slice(0, 12) + ' · ' + (item.net ?? '—') + ' sat'" (click)="ledger.selectPoint(i)">
+                    @if (item.net != null) { <i [style.height.%]="50 * (item.net < 0 ? -item.net : item.net) / ledger.peak"></i> }
+                    @else { <span>?</span> }
+                  </button>
+                }
+              </div>
+              @if (ledger.wave[ledger.cursor]; as entry) {
+                <div class="calendar-tools wave-read" aria-live="polite">
+                  <a class="cursor-id" [routerLink]="['/tx' | relativeUrl, entry.txid]">{{ entry.txid | shortenString : 18 }}</a>
+                  @if (entry.height != null) { <a [routerLink]="['/block' | relativeUrl, entry.height]">#{{ entry.height }}</a> }
+                  @else if (entry.pending) { <span i18n="@@night.block.pending">Pending</span> }
+                  <b class="cursor-value" [class.gain]="entry.net > 0" [class.loss]="entry.net < 0">
+                    {{ entry.net > 0 ? '+' : '' }}{{ (entry.net | number) ?? '—' }} sat
+                  </b>
+                  <button type="button" class="inspect-point" (click)="inspectEntry(entry.txid)" i18n="@@polish14.address.inspect">View breakdown</button>
+                  <button type="button" class="anchor-net" [attr.aria-pressed]="ledger.anchor !== null" (click)="ledger.anchorPoint()">
+                    @if (ledger.anchor === null) { <span i18n="@@pulse.block.interval">Start range</span> }
+                    @else { <span i18n="@@pulse.block.endNet">Clear range</span> }
+                  </button>
+                </div>
+                @if (ledger.anchor !== null) {
+                  <div class="calendar-tools net-slice" aria-live="polite">
+                    <span i18n="@@pulse.block.including">Selected range · both ends included</span>
+                    <b class="net-interval">{{ ledger.span.length }} TX</b>
+                    <b class="slice-total">{{ ledger.spanTotal ?? '—' }} sat</b>
+                    <button class="export-range" type="button" (click)="ledger.exportRange(addressString)" i18n="@@pulse.block.exportRange">Export range · CSV</button>
+                  </div>
+                }
+              }
+            </section>
+          }
+          <table>
+            <thead><tr>
+              <th i18n="@@night.block.txid">Transaction ID</th>
+              <th i18n="@@night.block.height">Block</th>
+              <th i18n="@@night.block.received">Received (sat)</th>
+              <th i18n="@@night.block.spent">Spent (sat)</th>
+              <th i18n="@@night.block.change">Net (sat)</th>
+            </tr></thead>
+            <tbody>
+              @for (item of ledger.filtered; track item.txid) {
+                <tr [class.ledger-highlight]="ledger.expanded === item.txid">
+                  <td>
+                    <a class="journal-id" [routerLink]="['/tx' | relativeUrl, item.txid]" [title]="item.txid" [attr.aria-label]="item.txid">
+                      <span>{{ item.txid | shortenString : 20 }}</span><span>{{ item.txid | shortenString : 10 }}</span>
+                    </a>
+                  </td>
+                  <td>
+                    @if (item.height != null) {
+                      <a [routerLink]="['/block' | relativeUrl, item.height]">#{{ item.height }}</a>
+                    } @else if (item.pending) { <span i18n="@@night.block.pending">Pending</span> }
+                    @else { <span i18n="@@polish14.address.unknown">Height unavailable</span> }
+                  </td>
+                  <td>{{ (item.received | number) ?? '—' }}</td>
+                  <td>{{ (item.spent | number) ?? '—' }}</td>
+                  <td class="net" [class.gain]="item.net > 0" [class.loss]="item.net < 0">
+                    <button type="button" class="explain" [attr.aria-expanded]="ledger.expanded === item.txid"
+                      i18n-title="@@night.block.breakdown" title="Inspect matching outputs"
+                      (click)="ledger.expanded = ledger.expanded === item.txid ? '' : item.txid">
+                      {{ item.net > 0 ? '+' : '' }}{{ (item.net | number) ?? '—' }}
+                      <span aria-hidden="true">{{ ledger.expanded === item.txid ? '▴' : '▾' }}</span>
+                    </button>
+                  </td>
+                </tr>
+                @if (ledger.expanded === item.txid) {
+                  <tr class="ledger-detail">
+                    <td colspan="5">
+                      <div class="journal-meta">
+                        @if (item.height != null) {
+                          <a [routerLink]="['/block' | relativeUrl, item.height]">#{{ item.height }}</a>
+                        }
+                        @if (item.timestamp != null) { {{ item.timestamp * 1000 | date:'yyyy-MM-dd HH:mm:ss':'UTC' }} UTC }
+                      </div>
+                      <div class="gross-row">
+                        <span i18n="@@night.block.received">Received (sat)</span><b class="gain">{{ (item.received | number) ?? '—' }}</b>
+                        <span i18n="@@night.block.spent">Spent (sat)</span><b class="loss">{{ (item.spent | number) ?? '—' }}</b>
+                      </div>
+                      <div class="journal-refs">
+                        @for (ref of item.references; track $index) {
+                          <div class="journal-line">
+                          <div class="journal-ref">
+                            <a [routerLink]="['/tx' | relativeUrl, ref.txid]" [fragment]="'vout=' + ref.index"
+                              [title]="ref.txid + ':' + ref.index">{{ ref.txid | shortenString : 16 }}:{{ ref.index }}</a>
+                            <strong [class.gain]="ref.received" [class.loss]="!ref.received">
+                              {{ ref.received ? '+' : '-' }}{{ ref.amount | number }} sat
+                            </strong>
+                          </div>
+                            <a class="reference-trace" [routerLink]="['/tx' | relativeUrl, item.txid]"
+                              [queryParams]="{showFlow:true, trace:ref.endpoint}" fragment="flow">
+                              <span i18n="@@wave.block.portTrace">Trace</span> {{ ref.endpoint }} →
+                            </a>
+                          </div>
+                        }
+                      </div>
+                      @if (item.net == null) {
+                        <span i18n="@@night.block.partial">Some matching outputs could not be resolved.</span>
+                      }
+                    </td>
+                  </tr>
+                }
+              } @empty {
+                <tr><td class="empty-ledger" colspan="5" i18n="@@night.block.noActivity">No matching transactions in the loaded history.</td></tr>
+              }
+            </tbody>
+          </table>
+        </section>
+      } @else {
+        <app-transactions-list [catLabels]="historyLabels.state" [transactions]="transactions" [showConfirmations]="true" [addresses]="[address.address]" (loadMore)="!retryLoadMore && loadMore()"></app-transactions-list>
+      }
 
       <div class="text-center">
-        <ng-template [ngIf]="isLoadingTransactions">
+        <button *ngIf="!isLoadingTransactions && !retryLoadMore && !fullyLoaded && transactions?.length" type="button"
+          class="btn btn-outline-info btn-sm" (click)="loadMore()" i18n>Load more</button>
+        <ng-template [ngIf]="isLoadingTransactions && !previewRows.length">
 
-          <ng-container *ngIf="addressLoadingStatus$ as addressLoadingStatus">
+          <ng-container *ngIf="addressLoadingStatus$ | async as addressLoadingStatus">
             <div class="header-bg box" style="padding: 12px; margin-bottom: 10px;">
               <div class="progress progress-dark">
                 <div class="progress-bar progress-light" role="progressbar" [ngStyle]="{'width': addressLoadingStatus + '%' }"></div>
@@ -256,16 +1008,21 @@
 
         <ng-template [ngIf]="retryLoadMore">
           <br>
-          <button type="button" class="btn btn-outline-info btn-sm" (click)="loadMore()"><fa-icon [icon]="['fas', 'redo-alt']" [fixedWidth]="true"></fa-icon></button>
+          <div class="box notice" role="alert">
+            <span i18n>Transactions unavailable.</span>
+            <button type="button" class="btn btn-outline-info btn-sm" (click)="loadMore()" i18n>Retry</button>
+          </div>
         </ng-template>
       </div>
     </ng-container>
 
     <!-- CAT20 Transactions -->
     <ng-container *ngIf="activeTransactionTab === 'cat20'">
-      <app-transactions-list [transactions]="cat20Transactions" [showConfirmations]="true" [addresses]="[address.address]" (loadMore)="loadMoreCat20Transactions()"></app-transactions-list>
+      <app-transactions-list [catLabels]="tokenLabels.state" [transactions]="cat20Transactions" [showConfirmations]="true" [addresses]="[address.address]" (loadMore)="!cat20TransactionsFailed && loadMoreCat20Transactions()"></app-transactions-list>
 
       <div class="text-center">
+        <button *ngIf="!isLoadingCat20Transactions && !cat20TransactionsFailed && !fullyCat20Loaded && cat20Transactions?.length" type="button"
+          class="btn btn-outline-info btn-sm" (click)="loadMoreCat20Transactions()" i18n>Load more</button>
         <ng-template [ngIf]="isLoadingCat20Transactions">
           <div class="header-bg box">
             <div class="row" style="height: 107px;">
@@ -279,9 +1036,17 @@
           </div>
         </ng-template>
 
-        <ng-template [ngIf]="!isLoadingCat20Transactions && cat20Transactions.length === 0">
+        <div *ngIf="cat20TransactionsFailed" class="box notice" [class.address-index-note]="cat20IndexBlocked" role="alert">
+          @if (cat20IndexBlocked) {
+            <span i18n="@@address.partialCat20">Showing {{ cat20Transactions.length | number }} of {{ cat20TransactionsTotal | number }} CAT20 transactions. The index returned no new transactions.</span>
+          } @else {
+            <span i18n>CAT20 transactions unavailable.</span>
+          }
+          <button type="button" class="btn btn-outline-info btn-sm" (click)="loadCat20Transactions()" i18n>Retry</button>
+        </div>
+        <ng-template [ngIf]="!cat20TransactionsFailed && !isLoadingCat20Transactions && cat20Transactions.length === 0">
           <div class="header-bg box" style="padding: 40px; text-align: center; color: var(--transparent-fg);">
-            <p>No CAT20 transactions found for this address</p>
+            <p i18n>No CAT20 transactions found for this owner.</p>
           </div>
         </ng-template>
       </div>
@@ -289,154 +1054,17 @@
 
   </ng-template>
 
-  <ng-template [ngIf]="isLoadingAddress && !error">
-
-    <div class="box">
-      <div class="row">
-        @if (isMobile) {
-          <div class="col-sm">
-            <table class="table table-borderless table-striped">
-              <tbody>
-                <tr>
-                  <td colspan="2"><span class="skeleton-loader"></span></td>
-                </tr>
-                <tr>
-                  <td colspan="2"><span class="skeleton-loader"></span></td>
-                </tr>
-                <tr>
-                  <td colspan="2"><span class="skeleton-loader"></span></td>
-                </tr>
-                <tr>
-                  <td colspan="2"><span class="skeleton-loader"></span></td>
-                </tr>
-                <tr>
-                  <td colspan="2"><span class="skeleton-loader"></span></td>
-                </tr>
-                <tr>
-                  <td colspan="2"><span class="skeleton-loader"></span></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        } @else {
-          <div class="col-sm">
-            <table class="table table-borderless dual-col-striped table-fixed">
-              <tbody>
-                <tr>
-                  <td colspan="2"><span class="skeleton-loader"></span></td>
-                  <ng-container *ngTemplateOutlet="spacerCell"></ng-container>
-                  <td colspan="2"><span class="skeleton-loader"></span></td>
-                </tr>
-                <tr>
-                  <td colspan="2"><span class="skeleton-loader"></span></td>
-                  <ng-container *ngTemplateOutlet="spacerCell"></ng-container>
-                  <td colspan="2"><span class="skeleton-loader"></span></td>
-                </tr>
-                <tr>
-                  <td colspan="2"><span class="skeleton-loader"></span></td>
-                  <ng-container *ngTemplateOutlet="spacerCell"></ng-container>
-                  <td colspan="2"><span class="skeleton-loader"></span></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        }
-      </div>
-    </div>
-
-  </ng-template>
-
-  <ng-template [ngIf]="error">
-    <br>
-    <ng-template [ngIf]="error.status === 413 || error.status === 405 || error.status === 504" [ngIfElse]="displayServerError">
-      <div class="text-center">
-        <span i18n="address.error.loading-address-data">Error loading address data.</span>
-        <br>
-        <ng-container i18n="Electrum server limit exceeded error">
-          <i>There are too many transactions on this address, more than your backend can handle. See more on <a href="/docs/faq#address-lookup-issues">setting up a stronger backend</a>.</i>
-          <br><br>
-          Consider viewing this address on the official Mempool website instead:
-        </ng-container>
-        <br>
-        <a href="https://mempool.space/address/{{ addressString }}" target="_blank">https://mempool.space/address/{{ addressString }}</a>
-        <br>
-        <a href="http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/address/{{ addressString }}" target="_blank">http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/address/{{ addressString }}</a>
-        <br><br>
-        <i class="small">({{ error | httpErrorMsg }})</i>
-      </div>
-    </ng-template>
-    <ng-template #displayServerError>
-      <app-http-error [error]="error">
-        <span i18n="address.error.loading-address-data">Error loading address data.</span>
-      </app-http-error>
-    </ng-template>
-  </ng-template>
-
-</div>
-
-<br>
-
-<ng-template #confidentialTd>
-  <td i18n="shared.confidential">Confidential</td>
-</ng-template>
-
-<ng-template #headerLoader>
-  <div class="header-bg box" style="padding: 10px; margin-bottom: 10px;">
-    <span class="skeleton-loader"></span>
+  <div class="box loading-account" *ngIf="isLoadingAddress && !error" aria-busy="true">
+    <span class="skeleton-loader" *ngFor="let row of [1,2,3]"></span>
   </div>
-</ng-template>
-
-<ng-template #spacerCell>
-  <td class="spacer"></td>
-</ng-template>
-
-<ng-template #emptyTd>
-  <td class="spacer"></td>
-  <td class="spacer"></td>
-</ng-template>
-
-<ng-template #balanceRow>
-  <td i18n="address.confirmed-balance">Confirmed balance</td>
-  <td *ngIf="chainStats.funded_txo_sum !== undefined; else confidentialTd" class="wrap-cell"><app-amount [satoshis]="chainStats.balance" [noFiat]="true"></app-amount> <span class="fiat"><app-fiat [value]="chainStats.balance"></app-fiat></span></td>
-</ng-template>
-
-<ng-template #pendingBalanceRow>
-  <td i18n="accelerator.pending-state" class="font-italic">Pending</td>
-  <td *ngIf="mempoolStats.funded_txo_sum !== undefined; else confidentialTd" class="font-italic wrap-cell"><app-amount [satoshis]="mempoolStats.balance" [noFiat]="true" [addPlus]="true"></app-amount> <span class="fiat"><app-fiat [value]="mempoolStats.balance"></app-fiat></span></td>
-</ng-template>
-
-<ng-template #utxoRow>
-  <td i18n="address.confirmed-utxos">Confirmed UTXOs</td>
-  <td class="wrap-cell">{{ chainStats.utxos }}</td>
-</ng-template>
-
-<ng-template #pendingUtxoRow>
-  <td i18n="address.pending-utxos" class="font-italic">Pending UTXOs</td>
-  <td class="font-italic wrap-cell">{{ mempoolStats.utxos > 0 ? '+' : ''}}{{ mempoolStats.utxos }}</td>
-</ng-template>
-
-<ng-template #volumeRow>
-  <td i18n="address.total-received">Total received</td>
-  <td *ngIf="chainStats.funded_txo_sum !== undefined; else confidentialTd" class="wrap-cell"><app-amount [satoshis]="chainStats.totalReceived"></app-amount></td>
-</ng-template>
-
-<ng-template #typeRow>
-  <td i18n="address.type">Type</td>
-  <td class="wrap-cell">
-    <span placement="bottom" class="badge badge-primary">
-      <app-address-type [address]="addressTypeInfo"></app-address-type>
-    </span>
-    <app-address-labels *ngIf="!hasTapTree" [channel]="exampleChannel" [address]="addressTypeInfo" class="ml-1"></app-address-labels>
-  </td>
-</ng-template>
-
-<ng-template #liquidRow>
-  <ng-container *ngIf="addressInfo && addressInfo.unconfidential">
-    <td i18n="address.unconfidential">Unconfidential</td>
-    <td>
-      <app-truncate [text]="addressInfo.unconfidential" [lastChars]="8" [textAlign]="isMobile ? 'end' : 'start'" [link]="['/address/' | relativeUrl, addressInfo.unconfidential]">
-        <app-clipboard [text]="addressInfo.unconfidential"></app-clipboard>
-      </app-truncate>
-    </td>
-  </ng-container>
-</ng-template>
+  <div class="box notice" role="alert" *ngIf="error">
+    @if ($any(error).status === 404 && !indexedOwner) { <img data-d17="lost" src="/resources/opcat/mascot/lost.svg" width="140" height="56" alt=""> }
+    @if (activeBalanceTab !== 'btc' && indexedOwner) {
+      <span i18n="@@address.statsUnavailable">Address statistics and transaction history are unavailable.</span>
+    } @else {
+      <span *ngIf="isContract; else addressError" i18n>Couldn’t load this contract.</span>
+      <ng-template #addressError><span i18n="address.error.loading-address-data">Error loading address data.</span></ng-template>
+    }
+    <button type="button" class="btn btn-outline-primary btn-sm" (click)="retry$.next()" i18n>Retry</button>
+  </div>
+</div>

@@ -55,8 +55,8 @@
     </div>
     <div *ngIf="mode !== 'mempool' && blocks?.length" class="stats bottom right">
       <p class="force-wrap">
-        {{ blocks[blockIndex].tx_count | number }}
-        <span class="label" i18n="dashboard.txs">Transactions</span>
+        {{ (userTxCount(blocks[blockIndex]) | number) ?? '—' }}
+        <span class="label" i18n="@@window600.users">User transactions</span>
       </p>
     </div>
     <ng-container *ngIf="mempoolInfo$ | async as mempoolInfo;">

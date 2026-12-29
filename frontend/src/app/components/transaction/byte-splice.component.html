@@ -1,0 +1,124 @@
+<button #toggle type="button" class="splice-open" [attr.aria-expanded]="opened" (click)="opened = !opened">
+  <span i18n="@@splice1200.open">Join header and file</span>
+  <span class="splice-formula" dir="ltr"><b>{{image.body.start | number}} B</b> + <b>{{image.body.size | number}} B</b></span>
+  <span aria-hidden="true">{{opened ? '−' : '+'}}</span>
+</button>
+@if (opened && parts) {
+  <section class="splice-panel" (keydown.escape)="opened = false; toggle.focus()">
+    <div class="splice-size" dir="ltr">
+      <span>vout 0 · data</span>
+      <button type="button" class="splice-width" [attr.aria-pressed]="wide" (click)="resize(!wide)">
+        @if (wide) { <span i18n="@@splice1200.less">Fewer bytes</span> }
+        @else { <span i18n="@@splice1200.more">More bytes</span> }
+      </button>
+      <b class="splice-total">{{frame.size | number}} B</b></div>
+    <div class="splice-edges" [class.wide]="wide" dir="ltr" role="toolbar" aria-label="Boundary bytes" i18n-aria-label="@@splice1200.toolbar">
+      @for (edge of edges; track $index; let first = $first) {
+        <div [class]="first ? 'splice-prefix' : 'splice-file'">
+          @if (first) { <span i18n="@@splice1200.tail">End of header</span> }
+          @else { <span i18n="@@splice1200.head">Start of file</span> }
+          <div class="splice-row">
+            @for (byte of edge; track byte.tx) {
+              <button #cell class="splice-octet" type="button" aria-keyshortcuts="ArrowLeft ArrowRight Home End"
+                [attr.aria-label]="'TX ' + byte.tx + ' · 0x' + byte.hex"
+                [attr.tabindex]="byte.tx === (selected?.tx ?? parts.boundary) ? 0 : -1"
+                (keydown)="navigate($event, byte.tx)" (click)="locate.emit(byte.tx)" [attr.aria-pressed]="byte.tx === position">
+                <b class="splice-value">{{byte.hex}}</b>
+                <small class="splice-tx">{{byte.tx}}</small>
+              </button>
+            }
+          </div>
+        </div>
+      }
+    </div>
+    <div class="splice-reading" aria-live="polite" aria-atomic="true" dir="ltr">
+      @if (selected; as active) {
+        <span>@if (active.tx < parts.boundary) { <span i18n="@@splice1200.header">Header</span> }
+          @else { <span i18n="@@splice1200.file">File</span> }
+          +<b class="splice-relative">{{active.offset}}</b>
+        </span>
+        <span>data +<b class="splice-field">{{active.tx - frame.start}}</b></span>
+        <span>TX &#64;<b class="splice-absolute">{{active.tx}}</b></span>
+      } @else {
+        <span class="splice-prompt" i18n="@@splice1200.pick">Select a byte to see its offsets.</span>
+      }
+    </div>
+    <div class="splice-actions">
+      <button type="button" class="splice-raw"
+        (click)="highlight.emit({start: edges[0][0].tx, size: edges[0].length + edges[1].length})">
+        <span i18n="@@splice1200.show">Highlight in TX</span> · {{edges[0].length + edges[1].length}} B ↓
+      </button>
+      <a class="splice-link" title="Link to this view" i18n-title="@@splice1200.link" [routerLink]="['/tx' | relativeUrl, txid]"
+        [queryParams]="{byte: position, join: 1}" fragment="bytes" i18n="@@splice1200.permalink">Byte link</a>
+    </div>
+    @if (push) {
+      <button type="button" class="splice-length" dir="ltr" [attr.aria-expanded]="expandedLength" (click)="explainLength()">
+        <span class="splice-op">{{push.op}}</span>
+        <b class="splice-len">{{push.bytes.join(' ')}}</b>
+        <span>→</span>
+        <span class="splice-count">{{push.length | number}} B</span>
+        <span aria-hidden="true">{{expandedLength ? '−' : '+'}}</span>
+      </button>
+      @if (expandedLength) {
+        <div class="splice-math">
+          @if (push.bytes.length > 1) { <span i18n="@@splice1200.order">Least significant byte first</span> }
+          @else { <span i18n="@@splice1200.direct">Length in one byte</span> }
+          <code dir="ltr"><span class="splice-expr">{{expression}}</span> = {{push.length | number}} B</code>
+        </div>
+      }
+    }
+    <div class="splice-checks">
+      <button type="button" class="splice-join" [attr.aria-pressed]="!!digest && !fileOnly && !change" (click)="join()" i18n="@@splice1200.join">Join and verify</button>
+      <button type="button" class="splice-only" [attr.aria-pressed]="!!digest && fileOnly"
+        (click)="join(true)" i18n="@@splice1200.only">Try file only</button>
+      @if (selected) {
+        <button type="button" class="splice-flip" (click)="flip()" [attr.aria-pressed]="change?.tx === position"
+          i18n="@@splice1200.bit">Flip one bit in a copy</button>
+      }
+    </div>
+    @if (digest) {
+      <div class="splice-proof" aria-live="polite" [class.differs]="digest !== expected">
+        @if (change) {
+          <div class="splice-change"><span i18n="@@splice1200.copy">Local copy</span>
+            <span dir="ltr">· TX &#64;{{change.tx}} · {{change.before}} → {{change.after}}</span>
+          </div>
+        }
+        <span class="splice-hashed" dir="ltr">{{hashed | number}} B</span>
+        @if (digest === expected) {
+          <b class="splice-match" i18n="@@splice1200.match">SHA-256 matches vout 1</b>
+        } @else {
+          <b class="splice-different" i18n="@@splice1200.different">SHA-256 differs from vout 1</b>
+        }
+        @if (different) {
+          <span class="splice-count-diff">{{different}} / 32 B</span>
+        }
+        <code class="splice-digest" dir="ltr">@for (item of comparison; track $index) {<span
+          [class.splice-current]="anchor !== undefined && anchor + $index === position"
+          [class.splice-agree]="different && item.same">{{item.computed}}</span>}</code>
+        @if (anchor !== undefined) {
+          @if (different) {
+            <div class="splice-values" dir="ltr">
+              <span>+{{index}}</span>
+              <span i18n="@@splice1200.calculated">Computed</span>
+              <b class="splice-calc">{{comparison[index].computed}}</b>
+              <span class="splice-sign">{{comparison[index].same ? '=' : '≠'}}</span>
+              <b class="splice-state">{{comparison[index].recorded}}</b>
+              <span>vout 1 · &#64;{{anchor + index}}</span>
+              <input class="splice-compare" type="range" #compare min="0" max="31" [value]="index"
+                aria-label="Compare digest byte" i18n-aria-label="@@splice1200.slider"
+                (input)="locate.emit(anchor + compare.valueAsNumber)">
+            </div>
+          }
+          <button class="splice-commit" type="button" (click)="highlight.emit({start: anchor, size: 32})">
+            <span i18n="@@splice1200.commit">Show commitment</span> · 32 B <span dir="ltr">&#64;{{anchor | number}}</span>
+          </button>
+        }
+        @if (digest === expected && !change && !fileOnly) {
+          <button class="splice-save" type="button" (click)="saveHeader()">
+            <span i18n="@@splice1200.save">Save header</span> · {{image.body.start | number}} B ↓
+          </button>
+        }
+      </div>
+    }
+  </section>
+}

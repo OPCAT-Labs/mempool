@@ -1,0 +1,242 @@
+<details class="runs" [open]="spendAt !== null">
+  <summary>
+    <span i18n="@@runs700.title">Trace across pages</span>
+    <span class="run-coverage">{{ loaded.size }} / {{ order.length }} TX</span>
+  </summary>
+  <div class="run-key" i18n="@@runs700.key">Loaded in block order · #0 is the system record. Page filters do not apply.</div>
+  @if (loaded.size < order.length) {
+    <p class="run-hint" i18n="@@runs700.hint">Choose a dashed position to load its page.</p>
+  }
+  <div class="run-legend" aria-live="polite">
+    <span class="run-before"><span i18n="@@runs700.before">Upstream</span> <b>{{ above.size || loaded.size === order.length ? above.size : "—" }}</b> TX</span>
+    <span class="run-after"><span i18n="@@runs700.after">Downstream</span> <b>{{ below.size || loaded.size === order.length ? below.size : "—" }}</b> TX</span>
+    @if (loaded.size < order.length) {
+      <span class="run-unknown"><span i18n="@@block1100.waiting">Not loaded</span> {{order.length - loaded.size}} TX</span>
+    }
+    @if (loaded.has(selected) && group.size > 1) {
+      <span class="run-total">
+        <span i18n="@@runs700.totals">Highlighted</span>
+        <b>{{ group.size }} TX</b>
+        <b class="run-fees">{{ (totals.fee | number) ?? '—' }} sat</b>
+        <b class="run-bytes">{{ (totals.bytes | number) ?? '—' }} B</b>
+      </span>
+    }
+  </div>
+  @if (order.length > stripSize) {
+    <div class="run-range" dir="ltr">
+      <button class="run-range-back" type="button" aria-label="Earlier positions" i18n-aria-label="@@runs700.back"
+        [disabled]="base === 0" (click)="base = base - stripSize">←</button>
+      <span>#{{ base }} – #{{ base + stripSize > order.length ? order.length - 1 : base + stripSize - 1 }}</span>
+      <button class="run-range-next" type="button" aria-label="Later positions" i18n-aria-label="@@runs700.next"
+        [disabled]="base + stripSize >= order.length" (click)="base = base + stripSize">→</button>
+    </div>
+  }
+  <div class="run-strip" dir="ltr">
+    @for (i of slots; track i; let slot = $index) {
+      <button type="button" class="run-cell" [class.interrupted]="i === failed || i === rejected" [class.above]="above.has(i)" [class.below]="below.has(i)" [attr.data-position]="i" [disabled]="!i" (keydown)="move($event, i)" [attr.aria-busy]="loading === i"
+        [attr.tabindex]="i === selected || (slot === 0 && (selected < base || selected >= base + stripSize)) ? 0 : -1" [class.unloaded]="i > 0 && !loaded.has(i)"
+        [attr.aria-pressed]="i === selected" [title]="order[i].txid" (click)="visit(i)">#{{ i }}{{loading === i ? '…' : ''}}</button>
+    }
+  </div>
+  @if (jointTarget && loading !== null) {
+    <div role="status" class="joint-message"><span i18n="@@jointBlock1000.loading">Reading source</span> #{{loading}}…
+      <button type="button" class="run-stop" (click)="stop()" i18n="@@block1100.stop">Stop</button>
+    </div>
+  }
+  @if (jointTarget && selected === jointTarget.to && !joint && !conflict && loading === null && failed === null) {
+    @if (!loaded.has(jointTarget.from)) {
+      <button type="button" class="run-resume" (click)="visit(jointTarget.from, jointTarget.to)">
+        <span i18n="@@block1100.resume">Continue checking</span> #{{jointTarget.from}} → #{{jointTarget.to}}
+      </button>
+    } @else {
+      <div class="joint-message joint-missing" role="status">
+        #{{jointTarget.from}} → #{{jointTarget.to}} · <span i18n="@@jointBlock1000.missing">No verified multi-output match for this pair.</span>
+      </div>
+    }
+  }
+  @if (joins.length) {
+    <div class="joint-list">
+      <span i18n="@@jointBlock1000.groups">Multiple outputs spent together · loaded pages</span>
+      @for (pair of joins; track pair) {
+        <button class="joint-pick" type="button" dir="ltr" [attr.aria-pressed]="joint === pair" (click)="choose(pair.to, pair.from)">#{{pair.from}} → #{{pair.to}} · ×{{pair.lanes.length}}</button>
+      }
+    </div>
+    @if (joint; as pair) {
+      <section class="joint-body">
+        @if (framed) {
+          <app-block-frame [tx]="loaded.get(pair.from)" [pos]="pair.from" [pair]="pair" [child]="loaded.get(pair.to)"></app-block-frame>
+        }
+        <div class="joint-measure">
+          <button type="button" class="joint-sats" [attr.aria-pressed]="measure === 'sat'" (click)="measure='sat'" i18n="@@jointBlock1000.sat">Value</button>
+          <button type="button" class="joint-data" [attr.aria-pressed]="measure === 'data'" (click)="measure='data'" i18n="@@jointBlock1000.data">Output data</button>
+          <button type="button" class="joint-lock" [attr.aria-pressed]="measure === 'lock'" (click)="measure='lock'" i18n="@@jointBlock1000.lock">Locking script</button>
+          @if (measure !== 'sat') { <b>{{amount | number}} B</b> }
+        </div>
+        <div class="joint-endpoints" dir="ltr">
+          <strong>#{{ pair.from }}</strong>
+          <span class="joint-total"><span i18n="@@jointBlock1000.sum">Matched outputs</span>
+            <b class="joint-sum">{{pair.value | number}} sat</b>
+          </span>
+          <strong>#{{ pair.to }}</strong>
+        </div>
+        @if (amount; as scale) {
+          <div class="joint-guide" i18n="@@jointBlock1000.share">Bar length shows share of this group</div>
+        }
+        @for (lane of pair.lanes; track lane) {
+          <div class="joint-lane" dir="ltr">
+            <a class="joint-left" [routerLink]="['/tx' | relativeUrl, order[pair.from].txid]"
+              [queryParams]="{showFlow:true, trace:'ledger-vout-'+lane.vout}" fragment="flow">vout {{lane.vout}}</a>
+            <button class="joint-path" type="button" (click)="inspect(lane)" [attr.aria-expanded]="lane === inspected"
+              [attr.data-lane]="$index" (keydown)="moveLane($event, $index)">
+              <span class="visually-hidden">vout {{lane.vout}} → vin {{lane.vin}}</span>
+              <b>{{magnitude(lane) | number}} {{measure === 'sat' ? 'sat' : 'B'}}</b>
+              @if (amount; as scale) {
+                <span class="joint-meter" aria-hidden="true"><i [style.width.%]="portion(lane, scale)"></i></span>
+              }
+              <span aria-hidden="true">{{lane === inspected ? '−' : '+'}}</span>
+            </button>
+            <a class="joint-right" [routerLink]="['/tx' | relativeUrl, order[pair.to].txid]"
+              [queryParams]="{showFlow:true, trace:'ledger-vin-'+lane.vin}" fragment="flow">vin {{lane.vin}}</a>
+          </div>
+          @if (inspected === lane) {
+            <div class="joint-fields" dir="ltr">
+              <b>vout {{lane.vout}} → vin {{lane.vin}}</b>
+              <span class="joint-f-data">data · {{lane.out.data.length / 2 | number}} B</span>
+              <span class="joint-f-lock">scriptPubKey · {{lane.out.scriptpubkey.length / 2 | number}} B</span>
+              <span class="joint-f-input">scriptSig · {{(unlockSize | number) ?? '—'}} B</span>
+              @if (lockAt !== undefined || unlockAt !== undefined) {
+                <span class="joint-bounds" i18n="@@jointBlock1000.bounds">Byte ranges in each transaction · zero-based, inclusive</span>
+              }
+              @if (lockAt !== undefined) {
+                <a class="joint-lock-link" [routerLink]="['/tx' | relativeUrl, order[pair.from].txid]"
+                  [queryParams]="{byte:lockAt}" fragment="bytes">scriptPubKey {{lockAt | number}}–{{lockAt + lane.out.scriptpubkey.length / 2 - 1 | number}} ↗</a>
+              }
+              @if (unlockAt !== undefined) {
+                <a class="joint-unlock-link" [routerLink]="['/tx' | relativeUrl, order[pair.to].txid]"
+                  [queryParams]="{byte:unlockAt}" fragment="bytes">scriptSig {{unlockAt | number}}–{{unlockAt + unlockSize - 1 | number}} ↗</a>
+              }
+              @if (lane.out.data.length) {
+                <a class="joint-source" [routerLink]="['/tx' | relativeUrl, order[pair.from].txid]"
+                  [queryParams]="{byte:'data-'+lane.vout}" fragment="bytes">
+                  <span i18n="@@jointBlock1000.start">Data prefix</span> <code class="joint-preview">{{firstBytes(lane)}}</code> ↗
+                </a>
+              }
+            </div>
+          }
+        }
+        <div class="joint-ledger">
+          <span i18n="@@jointBlock1000.calc">Pair + other inputs = outputs + fee</span>
+          @if (outgoing !== null) {
+            <b class="joint-balance" dir="ltr">{{pair.value | number}} + {{otherValue | number}} = {{outgoing | number}} + {{loaded.get(pair.to).fee | number}} sat</b>
+          } @else {
+            <span class="joint-unbalanced" i18n="@@jointBlock1000.unbalanced">Could not reconcile this transaction.</span>
+          }
+        </div>
+        <div class="joint-extras">
+          <span><span i18n="@@jointBlock1000.inputs">Inputs from this source</span> {{pair.lanes.length}} / {{loaded.get(pair.to).vin.length}}</span>
+          <span><span i18n="@@jointBlock1000.other">Other inputs</span> {{(otherValue | number) ?? '—'}} sat</span>
+          <a class="joint-proof" [routerLink]="['/tx' | relativeUrl, order[pair.to].txid]"
+            [queryParams]="{join:pair.lanes[0].vin}" fragment="join" i18n="@@jointBlock1000.proof">Check inputs in transaction ↗</a>
+          <span class="joint-share">
+            <button class="joint-export" type="button" (click)="exportJoint(pair)">
+              <span i18n="@@jointBlock1000.export">Pair</span> CSV ↓
+            </button>
+            <a #jointHref [routerLink]="['/block' | relativeUrl, blockId]" [queryParams]="{join:pair.from+':'+pair.to}" i18n="@@jointBlock1000.pin">Pair link</a>
+            <app-clipboard [text]="jointHref.href"></app-clipboard>
+          </span>
+        </div>
+      </section>
+    }
+  }
+  @if (failed !== null) {
+    <div role="alert" class="run-conflict">
+      <span i18n="@@runs700.offline">Could not load this page.</span>
+      <button type="button" class="run-retry" [class.joint-retry]="jointTarget?.to === retryTarget" (click)="visit(failed, retryTarget)">
+        <span i18n="@@runs700.retry">Retry</span> #{{ failed }}@if (jointTarget?.to === retryTarget) { → #{{retryTarget}} }
+      </button>
+    </div>
+  }
+  @if (conflict) {
+    <div class="run-conflict" role="alert">
+      <span i18n="@@runs700.conflict">Page does not match this block. Entries excluded.</span>
+      @if (wrong !== null) {
+        <span class="run-wrong"><span i18n="@@block1100.wrong">First conflict</span> · #{{wrong}}</span>
+      }
+      @if (short) {
+        <span class="run-short"><span i18n="@@block1100.length">Page length</span> · {{short.got}} / {{short.expected}} TX</span>
+      }
+      @if (rejected !== null) {
+        <button type="button" class="run-recheck" (click)="visit(rejected, retryTarget)">
+          <span i18n="@@block1100.recheck">Recheck</span> #{{ rejected }}@if (rejected !== retryTarget) { → #{{retryTarget}} }
+        </button>
+      } @else {
+        <button type="button" class="run-recheck run-start" (click)="reloadSeed.emit()" i18n="@@block1100.seed">Reload starting page</button>
+      }
+    </div>
+  }
+  @if (loaded.get(selected); as tx) {
+    <div class="run-focus" dir="ltr">
+      <strong>#{{ selected }}</strong>
+      <a class="run-id" [routerLink]="['/tx' | relativeUrl, tx.txid]">{{ tx.txid }}</a>
+      <span class="run-share">
+        <a #shareLink [routerLink]="['/block' | relativeUrl, blockId]" [queryParams]="{spend:selected}" i18n="@@runs700.share">Position link</a>
+        <app-clipboard [text]="shareLink.href"></app-clipboard>
+      </span>
+    </div>
+    <div class="run-caption">
+      <span i18n="@@runs700.visible">Same-block spends in the loaded transactions</span>
+      @if (related.length) {
+        <button type="button" class="run-export" (click)="exportSpends()">
+          <span i18n="@@runs700.save">Export links</span> · CSV ↓
+        </button>
+      }
+      @if (chain.length > related.length) {
+        <button type="button" class="run-expand" [attr.aria-pressed]="expanded" (click)="expanded = !expanded">
+          @if (expanded) { <span i18n="@@runs700.single">Direct only</span> }
+          @else { <span i18n="@@runs700.all">All hops</span> }
+          · {{ expanded ? related.length : chain.length }}
+        </button>
+      }
+    </div>
+    @for (from of pending; track from) {
+      <button type="button" class="run-pending" [class.joint-candidate]="pendingCounts.get(from) > 1" [disabled]="loading !== null" (click)="visit(from, selected)">
+        <span i18n="@@runs700.pending">Check source</span> #{{ from }}
+        @if (pendingCounts.get(from) > 1) {
+          · <span i18n="@@jointBlock1000.pending">Inputs to check</span> ×{{pendingCounts.get(from)}}
+        }
+      </button>
+    }
+    @if (excluded) {
+      <p class="run-warning run-conflict" role="alert">
+        <b>{{ excluded }}</b> <span i18n="@@runs700.excluded">unverified references excluded across loaded pages</span>
+      </p>
+    }
+    @if (!excluded && !related.length && !pending.length) {
+      <p class="run-empty" role="status">
+        @if (loaded.size === order.length) {
+          <span i18n="@@runs700.empty">No same-block spends found for this transaction.</span>
+        } @else {
+          <span i18n="@@runs700.partial">No links in these pages. Other pages have not been checked.</span>
+        }
+      </p>
+    }
+    @for (link of (expanded ? chain : related); track link) {
+      <div class="run-pair" [class.run-cross]="crosses(link)" dir="ltr">
+        <a [routerLink]="['/tx' | relativeUrl, order[link.from].txid]" fragment="flow"
+          [queryParams]="{showFlow:true,trace:'ledger-vout-'+link.vout}" class="run-port" [class.here]="link.from === selected">#{{ link.from }} · vout {{ link.vout }}</a>
+        <strong class="run-value">{{ link.out.value | number }} sat</strong>
+        <span class="run-arrow" aria-hidden="true">→</span>
+        <a [routerLink]="['/tx' | relativeUrl, order[link.to].txid]" fragment="flow"
+          [queryParams]="{showFlow:true,trace:'ledger-vin-'+link.vin}" class="run-input" [class.here]="link.to === selected">#{{ link.to }} · vin {{ link.vin }}</a>
+        @if (crosses(link)) {
+          <span class="run-boundary" i18n="@@runs700.cross">Across pages</span>
+        }
+        @if (contract(link); as hash) {
+          <a class="run-kind" [routerLink]="['/contract' | relativeUrl, hash]" [title]="hash">contract</a>
+        } @else {
+          <span class="run-kind">{{ link.out.scriptpubkey_type || '—' }}</span>
+        }
+      </div>
+    }
+  }
+</details>

@@ -1,3 +1,7 @@
+import { followOutputs, OutputSnapshot, spendable } from '@app/shared/spend-reference';
+import { transactionLink, transactionPosition } from '@app/shared/transaction-link';
+import { cachedTransaction, transactionSource } from '@app/shared/transaction-source';
+import { feePerByte, isSystemRecord } from '@app/shared/transaction-fee';
 import {
   Component,
   OnInit,
@@ -10,12 +14,16 @@ import {
   ChangeDetectorRef,
 } from '@angular/core';
 import { ElectrsApiService } from '@app/services/electrs-api.service';
-import { ActivatedRoute, ParamMap, Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import {
+  distinctUntilChanged,
+  debounceTime,
+  skip,
   switchMap,
   filter,
   catchError,
   retryWhen,
+  takeUntil,
   delay,
   mergeMap,
   tap,
@@ -27,12 +35,14 @@ import {
 } from 'rxjs/operators';
 import { Transaction } from '@interfaces/electrs.interface';
 import {
+  EMPTY,
   of,
   merge,
   Subscription,
   Observable,
   Subject,
   from,
+  fromEvent,
   throwError,
   combineLatest,
   BehaviorSubject,
@@ -94,6 +104,11 @@ export interface TxAuditStatus {
   styleUrls: ['./transaction.component.scss'],
 })
 export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
+  readonly isSystemRecord = isSystemRecord;
+  outputs: OutputSnapshot = { rows: [], loading: false };
+  outputUnavailable = false;
+  readonly refreshOutputs$ = new Subject<void>();
+  private outputWatch?: Subscription;
   network = '';
   tx: Transaction;
   txId: string;
@@ -146,6 +161,8 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
   transactionTimes$ = new Subject<string>();
   fetchRbfHistory$ = new Subject<string>();
   fetchCachedTx$ = new Subject<string>();
+  private readonly reset$ = new Subject<void>();
+  private readonly retry$ = new Subject<void>();
   fetchAcceleration$ = new Subject<number>();
   fetchMiningInfo$ = new Subject<{
     hash: string;
@@ -159,8 +176,22 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
   now = Date.now();
   da$: Observable<DifficultyAdjustment>;
   liquidUnblinding = new LiquidUnblinding();
-  inputIndex: number;
-  outputIndex: number;
+  private position: ReturnType<typeof transactionPosition>;
+  private fragmentFrame?: number;
+
+  get inputIndex(): number | null {
+    const pos = this.position;
+    return pos && pos !== 'invalid' && pos.side === 'vin' && pos.index < this.tx?.vin.length ? pos.index : null;
+  }
+
+  get outputIndex(): number | null {
+    const pos = this.position;
+    return pos && pos !== 'invalid' && pos.side === 'vout' && pos.index < this.tx?.vout.length ? pos.index : null;
+  }
+
+  get invalidPosition(): boolean {
+    return !!this.tx && !!this.position && this.inputIndex === null && this.outputIndex === null;
+  }
   graphExpanded: boolean = false;
   graphWidth: number = 1068;
   graphHeight: number = 360;
@@ -170,6 +201,8 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
   hideFlow: boolean = this.stateService.hideFlow.value;
   overrideFlowPreference: boolean = null;
   flowEnabled: boolean;
+  traceMode = false;
+  tracePort = '';
   tooltipPosition: { x: number; y: number };
   isMobile: boolean;
   firstLoad = true;
@@ -197,6 +230,8 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
     this.stateService.env.BASE_MODULE === 'mempool' &&
     this.stateService.env.MINING_DASHBOARD === true;
   isMempoolSpaceBuild = this.stateService.isMempoolSpaceBuild;
+
+  @ViewChild('txList', { read: ElementRef }) txList?: ElementRef<HTMLElement>;
 
   @ViewChild('graphContainer')
   graphContainer: ElementRef;
@@ -264,10 +299,8 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
 
     this.urlFragmentSubscription = this.route.fragment.subscribe((fragment) => {
       this.fragmentParams = new URLSearchParams(fragment || '');
-      const vin = parseInt(this.fragmentParams.get('vin'), 10);
-      const vout = parseInt(this.fragmentParams.get('vout'), 10);
-      this.inputIndex = !isNaN(vin) && vin >= 0 ? vin : null;
-      this.outputIndex = !isNaN(vout) && vout >= 0 ? vout : null;
+      this.position = transactionPosition(this.fragmentParams);
+      this.scheduleFragment();
     });
 
     this.blocksSubscription = this.stateService.blocks$.subscribe((blocks) => {
@@ -286,9 +319,11 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
             repeat({ delay: 2000 }),
             filter(
               (transactionTimes) =>
-                transactionTimes?.[0] > 0 || this.tx.status?.confirmed
+                transactionTimes?.[0] > 0 || this.tx?.status?.confirmed
             ),
-            take(1)
+            take(1),
+            catchError(() => of([])),
+            takeUntil(this.reset$)
           )
         )
       )
@@ -315,9 +350,8 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
                 delay(2000)
               )
             ),
-            catchError(() => {
-              return of(null);
-            })
+            catchError(() => of(null)),
+            takeUntil(this.reset$)
           )
         ),
         catchError(() => {
@@ -328,62 +362,42 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
         this.setCpfpInfo(cpfpInfo);
       });
 
-    this.fetchRbfSubscription = this.fetchRbfHistory$
-      .pipe(
-        switchMap((txId) => this.apiService.getRbfHistory$(txId)),
-        catchError(() => {
-          return of(null);
-        })
-      )
-      .subscribe((rbfResponse) => {
-        this.rbfInfo = rbfResponse?.replacements;
-        this.rbfReplaces = rbfResponse?.replaces || null;
-      });
+    this.fetchRbfSubscription = this.fetchRbfHistory$.pipe(
+      switchMap(txId => this.apiService.getRbfHistory$(txId).pipe(
+        catchError(() => of(null)), takeUntil(this.reset$)
+      ))
+    ).subscribe((rbfResponse) => {
+      this.rbfInfo = rbfResponse?.replacements;
+      this.rbfReplaces = rbfResponse?.replaces || null;
+    });
 
-    this.fetchCachedTxSubscription = this.fetchCachedTx$
-      .pipe(
-        tap(() => {
-          this.loadingCachedTx = true;
-        }),
-        switchMap((txId) => this.apiService.getRbfCachedTx$(txId)),
-        catchError(() => {
-          return of(null);
-        })
-      )
-      .subscribe((tx) => {
-        this.loadingCachedTx = false;
-        if (!tx) {
-          this.seoService.logSoft404();
-          return;
-        }
-        this.seoService.clearSoft404();
+    this.fetchCachedTxSubscription = this.fetchCachedTx$.pipe(
+      tap(() => { this.loadingCachedTx = true; }),
+      switchMap(id => cachedTransaction(id, this.apiService.getRbfCachedTx$(id), this.reset$))
+    ).subscribe((tx) => {
+      this.loadingCachedTx = false;
+      if (this.tx) { return; }
+      if (!tx) {
+        this.seoService.logSoft404();
+        return;
+      }
+      this.seoService.clearSoft404();
 
-        if (!this.tx) {
-          this.tx = tx;
-          this.setFeatures();
-          this.isCached = true;
-          if (tx.fee === undefined) {
-            this.tx.fee = 0;
-          }
-          this.tx.feePerVsize = tx.fee / tx.weight;
-          this.isLoadingTx = false;
-          this.error = undefined;
-          this.waitingForTransaction = false;
-          this.graphExpanded = false;
-          this.transactionTime = tx.firstSeen || 0;
-          this.setupGraph();
+      this.tx = tx;
+      this.setFeatures();
+      this.isCached = true;
+      this.tx.feePerVsize = feePerByte(tx) ?? undefined;
+      this.isLoadingTx = false;
+      this.error = undefined;
+      this.waitingForTransaction = false;
+      this.graphExpanded = false;
+      this.transactionTime = tx.firstSeen || 0;
+      this.setupGraph();
 
-          this.fetchRbfHistory$.next(this.tx.txid);
-          this.txRbfInfoSubscription = this.stateService.txRbfInfo$.subscribe(
-            (rbfInfo) => {
-              if (this.tx) {
-                this.rbfInfo = rbfInfo;
-              }
-            }
-          );
-          this.txChanged$.next(true);
-        }
-      });
+      this.fetchRbfHistory$.next(this.tx.txid);
+      this.txChanged$.next(true);
+      this.scheduleFragment();
+    });
 
     this.fetchAccelerationSubscription = this.fetchAcceleration$
       .pipe(
@@ -404,9 +418,8 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
                 return of(accelerationHistory);
               }),
               retry({ count: 3, delay: 2000 }),
-              catchError(() => {
-                return of([]);
-              })
+              catchError(() => of([])),
+              takeUntil(this.reset$)
             );
         })
       )
@@ -455,7 +468,8 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
             : this.apiService.getBlock$(hash).pipe(
                 map((block) => block.extras.pool),
                 retry({ count: 3, delay: 2000 }),
-                catchError(() => of(null))
+                catchError(() => of(null)),
+                takeUntil(this.reset$)
               );
         }),
         catchError((e) => {
@@ -474,7 +488,7 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
         }),
         switchMap(({ hash, height, txid }) => {
           const auditAvailable = this.isAuditAvailable(height);
-          const isCoinbase = this.tx.vin.some((v) => v.is_coinbase);
+          const isCoinbase = isSystemRecord(this.tx);
           const fetchAudit = auditAvailable && !isCoinbase;
 
           const addFirstSeen = (
@@ -543,9 +557,8 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
                 switchMap((audit) =>
                   addFirstSeen(audit, hash, height, txid, true)
                 ),
-                catchError(() => {
-                  return of({ audit: null });
-                })
+                catchError(() => of({ audit: null })),
+                takeUntil(this.reset$)
               );
             } else {
               return this.apiService.getBlockTxAudit$(hash, txid).pipe(
@@ -553,9 +566,8 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
                 switchMap((audit) =>
                   addFirstSeen(audit, hash, height, txid, false)
                 ),
-                catchError(() => {
-                  return of({ audit: null });
-                })
+                catchError(() => of({ audit: null })),
+                takeUntil(this.reset$)
               );
             }
           } else {
@@ -566,7 +578,7 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
               height,
               txid,
               this.apiService.getBlockSummaryLoaded(hash)
-            );
+            ).pipe(takeUntil(this.reset$));
           }
         })
       )
@@ -659,50 +671,26 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
     this.subscription = this.zoneService
       .wrapObservable(
         this.route.paramMap.pipe(
-          switchMap((params: ParamMap) => {
-            const urlMatch = (params.get('id') || '').split(':');
-            if (urlMatch.length === 2 && urlMatch[1].length === 64) {
-              const vin = parseInt(urlMatch[0], 10);
-              this.txId = urlMatch[1];
-              // rewrite legacy vin syntax
-              if (!isNaN(vin)) {
-                this.fragmentParams.set('vin', vin.toString());
-                this.fragmentParams.delete('vout');
-              }
-              this.router.navigate(
-                [this.relativeUrlPipe.transform('/tx'), this.txId],
-                {
-                  queryParamsHandling: 'merge',
-                  fragment: this.fragmentParams.toString(),
-                }
-              );
-            } else {
-              this.txId = urlMatch[0];
-              const vout = parseInt(urlMatch[1], 10);
-              if (urlMatch.length > 1 && !isNaN(vout)) {
-                // rewrite legacy vout syntax
-                this.fragmentParams.set('vout', vout.toString());
-                this.fragmentParams.delete('vin');
-                this.router.navigate(
-                  [this.relativeUrlPipe.transform('/tx'), this.txId],
-                  {
-                    queryParamsHandling: 'merge',
-                    fragment: this.fragmentParams.toString(),
-                  }
-                );
-              }
+          map(params => {
+            const raw = params.get('id') || '';
+            const link = transactionLink(raw, this.route.snapshot.fragment);
+            const details = window.innerWidth < 768 && this.route.snapshot.queryParams.mode !== 'details';
+            if (link.id !== raw || (details && /^[a-f0-9]{64}$/.test(link.id))) {
+              this.router.navigate([this.relativeUrlPipe.transform('/tx'), link.id], {
+                queryParamsHandling: 'merge',
+                queryParams: details ? { mode: 'details' } : {},
+                fragment: link.fragment,
+                replaceUrl: true,
+              });
             }
-            if (window.innerWidth <= 767.98) {
-              this.router.navigate(
-                [this.relativeUrlPipe.transform('/tx'), this.txId],
-                {
-                  queryParamsHandling: 'merge',
-                  preserveFragment: true,
-                  queryParams: { mode: 'details' },
-                  replaceUrl: true,
-                }
-              );
-            }
+            return link.id;
+          }),
+          // A canonical rewrite or a new endpoint on this transaction must
+          // keep both the pending HTTP request and its live subscription.
+          distinctUntilChanged(),
+          switchMap(id => {
+            this.txId = id;
+            this.traceMode = !!this.tracePort;
             this.seoService.setTitle(
               $localize`:@@bisq.transaction.browser-title:Transaction: ${this.txId}:INTERPOLATION:`
             );
@@ -710,7 +698,7 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
               this.stateService.network === 'liquid' ||
               this.stateService.network === 'liquidtestnet'
                 ? 'Liquid'
-                : 'Bitcoin';
+                : 'OP_CAT Layer';
             const seoDescription = seoDescriptionNetwork(
               this.stateService.network
             );
@@ -720,6 +708,7 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
             this.resetTransaction();
             return merge(
               of(true),
+              this.retry$,
               this.stateService.connectionState$.pipe(
                 filter(
                   (state) =>
@@ -729,24 +718,16 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
             );
           }),
           switchMap(() => {
-            let transactionObservable$: Observable<Transaction>;
-            const cached = this.cacheService.getTxFromCache(this.txId);
-            if (cached && cached.fee !== -1) {
-              transactionObservable$ = of(cached);
-            } else {
-              transactionObservable$ = this.electrsApiService
-                .getTransaction$(this.txId)
-                .pipe(
-                  catchError(this.handleLoadElectrsTransactionError.bind(this))
-                );
-            }
-            return merge(
-              transactionObservable$,
-              this.stateService.mempoolTransactions$
+            const id = this.txId;
+            return transactionSource(
+              id, this.cacheService.getTxFromCache(id),
+              () => this.electrsApiService.getTransaction$(id),
+              this.stateService.mempoolTransactions$,
+              error => this.tx ? EMPTY : this.handleLoadElectrsTransactionError(error)
             );
           }),
           switchMap((tx) => {
-            if (this.network === 'liquid' || this.network === 'liquidtestnet') {
+            if (tx && (this.network === 'liquid' || this.network === 'liquidtestnet')) {
               return from(this.liquidUnblinding.checkUnblindedTx(tx)).pipe(
                 catchError((error) => {
                   this.errorUnblinded = error;
@@ -767,23 +748,22 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
           }
           this.seoService.clearSoft404();
 
+          const firstRecord = !this.tx;
           this.tx = tx;
           this.setFeatures();
           this.isCached = false;
-          if (tx.fee === undefined) {
-            this.tx.fee = 0;
-          }
           if (this.tx.sigops != null) {
             this.sigops = this.tx.sigops;
             this.adjustedVsize = Math.max(this.tx.weight / 4, this.sigops * 5);
           }
-          this.tx.feePerVsize = tx.fee / tx.size;
+          this.tx.feePerVsize = feePerByte(tx) ?? undefined;
           this.txChanged$.next(true);
           this.isLoadingTx = false;
           this.error = undefined;
           this.loadingCachedTx = false;
           this.waitingForTransaction = false;
           this.websocketService.startTrackTransaction(tx.txid);
+          this.watchOutputs(tx);
           this.graphExpanded = false;
           this.setupGraph();
 
@@ -854,11 +834,8 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
             )
             .subscribe();
 
-          setTimeout(() => {
-            this.applyFragment();
-          }, 0);
-
           this.cd.detectChanges();
+          if (firstRecord) { this.scheduleFragment(); }
         },
         (error) => {
           this.error = error;
@@ -884,7 +861,9 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
             block_hash: block.id,
             block_time: block.timestamp,
           };
-          this.pool = block.extras.pool;
+          // Inputs are now confirmed but the user is still watching the outputs.
+          this.websocketService.startTrackTransaction(this.tx.txid);
+          this.pool = block.extras?.pool;
           this.txChanged$.next(true);
           this.stateService.markBlock$.next({ blockHeight: block.height });
           if (
@@ -935,6 +914,12 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
 
     this.queryParamsSubscription = this.route.queryParams.subscribe(
       (params) => {
+        const trace = typeof params.trace === 'string' && /^(?:ledger|(?:ledger-)?(?:vin|vout)-\d{1,9})$/.test(params.trace)
+          ? params.trace : '';
+        if (this.tracePort !== trace) {
+          this.tracePort = trace;
+          this.traceMode = !!trace;
+        }
         if (params.showFlow === 'false') {
           this.overrideFlowPreference = false;
         } else if (params.showFlow === 'true') {
@@ -1022,15 +1007,22 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
     return false;
   }
 
-  handleLoadElectrsTransactionError(error: any): Observable<any> {
-    if (error.status === 404 && /^[a-fA-F0-9]{64}$/.test(this.txId)) {
+  @HostListener('window:online')
+  retryTransaction(): void {
+    if (!this.error || this.tx || this.isLoadingTx || this.loadingCachedTx) { return; }
+    this.resetTransaction();
+    this.retry$.next();
+  }
+
+  private handleLoadElectrsTransactionError(error: unknown): Observable<null> {
+    if ((error as { status?: number })?.status === 404 && /^[a-fA-F0-9]{64}$/.test(this.txId)) {
       this.websocketService.startMultiTrackTransaction(this.txId);
       this.waitingForTransaction = true;
     }
     this.error = error;
     this.seoService.logSoft404();
     this.isLoadingTx = false;
-    return of(false);
+    return of(null);
   }
 
   setCpfpInfo(cpfpInfo: CpfpInfo): void {
@@ -1261,7 +1253,40 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
     return false;
   }
 
+  private watchOutputs(tx: Transaction): void {
+    if ((this.outputWatch && !this.outputWatch.closed) || !tx.vout.some(spendable)) { return; }
+    const network = this.stateService.network;
+    const updates = this.stateService.utxoSpent$.pipe(
+      filter(event => event.source === tx.txid && event.network === network),
+    );
+    const reconnect = merge(
+      this.stateService.isBrowser ? fromEvent(window, 'online') : EMPTY,
+      this.stateService.connectionState$.pipe(skip(1), filter(state => state === 2)),
+      updates.pipe(filter(event => !event.changes)),
+    ).pipe(debounceTime(150));
+    this.outputWatch = followOutputs(
+      tx, ids => this.traceMode && this.flowEnabled
+        ? this.electrsApiService.getOutspends$(tx.txid).pipe(map(rows => [rows]))
+        : this.electrsApiService.getOutspendsBatched$(ids),
+      merge(this.refreshOutputs$, reconnect),
+      updates.pipe(filter(event => !!event.changes), map(event => event.changes))
+    ).pipe(takeUntil(this.reset$)).subscribe(snapshot => {
+      if (this.tx?.txid !== tx.txid || this.stateService.network !== network) { return; }
+      this.outputs = snapshot;
+      this.outputUnavailable = !snapshot.loading && tx.vout.some((output, i) => spendable(output) && !snapshot.rows[i]);
+      this.cd.markForCheck();
+    });
+  }
+
   resetTransaction() {
+    this.outputs = { rows: [], loading: false };
+    this.outputUnavailable = false;
+    this.reset$.next();
+    this.isCached = false;
+    this.isLoadingFirstSeen = false;
+    this.errorUnblinded = undefined;
+    this.loadingCachedTx = false;
+    this.currencyChangeSubscription?.unsubscribe();
     this.firstLoad = false;
     this.gotInitialPosition = false;
     this.error = undefined;
@@ -1308,7 +1333,7 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
     );
     this.graphHeight = this.graphExpanded
       ? this.maxInOut * 15
-      : Math.min(360, this.maxInOut * 80);
+      : Math.min(200, this.maxInOut * 44);
   }
 
   toggleGraph() {
@@ -1336,20 +1361,29 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
 
   collapseGraph() {
     this.graphExpanded = false;
-    this.graphHeight = Math.min(360, this.maxInOut * 80);
+    this.graphHeight = Math.min(200, this.maxInOut * 44);
   }
 
-  // simulate normal anchor fragment behavior
-  applyFragment(): void {
-    const anchor = Array.from(this.fragmentParams.entries()).find(
-      ([frag, value]) => value === ''
-    );
-    if (anchor?.length && anchor[0] !== 'accelerate') {
-      const anchorElement = document.getElementById(anchor[0]);
-      if (anchorElement) {
-        anchorElement.scrollIntoView();
-      }
+  // Wait for the expanded rows to render. A graph link can select a row
+  // while keeping the graph in view. Later socket updates must not refocus it.
+  private scheduleFragment(): void {
+    if (this.fragmentFrame !== undefined) {
+      cancelAnimationFrame(this.fragmentFrame);
+      this.fragmentFrame = undefined;
     }
+    if (!this.tx || !this.fragmentParams.toString()) { return; }
+    const id = this.tx.txid;
+    this.fragmentFrame = requestAnimationFrame(() => {
+      this.fragmentFrame = undefined;
+      if (this.tx?.txid !== id || this.invalidPosition) { return; }
+      const anchor = Array.from(this.fragmentParams.entries()).find(([, value]) => value === '');
+      if (anchor) {
+        if (anchor[0] !== 'accelerate') { document.getElementById(anchor[0])?.scrollIntoView(); }
+      } else if (this.position) {
+        this.txList?.nativeElement.querySelector('tr[aria-current="location"]')
+          ?.scrollIntoView({ block: 'center', behavior: 'instant' });
+      }
+    });
   }
 
   setHasAccelerationDetails(hasDetails: boolean): void {
@@ -1410,6 +1444,11 @@ export class TransactionComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    if (this.fragmentFrame !== undefined) { cancelAnimationFrame(this.fragmentFrame); }
+    this.reset$.next();
+    this.reset$.complete();
+    this.retry$.complete();
+    this.refreshOutputs$.complete();
     this.subscription.unsubscribe();
     this.fetchCpfpSubscription.unsubscribe();
     this.transactionTimesSubscription.unsubscribe();

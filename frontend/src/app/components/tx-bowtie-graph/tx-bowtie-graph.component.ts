@@ -1,14 +1,11 @@
 import { Component, OnInit, Input, OnChanges, HostListener, Inject, LOCALE_ID } from '@angular/core';
 import { StateService } from '@app/services/state.service';
-import { Outspend, Transaction, Vin, Vout } from '@interfaces/electrs.interface';
+import { Transaction, Vin, Vout } from '@interfaces/electrs.interface';
 import { Router } from '@angular/router';
-import { ReplaySubject, merge, Subscription, of } from 'rxjs';
-import { tap, switchMap } from 'rxjs/operators';
-import { ApiService } from '@app/services/api.service';
+import type { OutputStates } from '@app/shared/spend-reference';
 import { RelativeUrlPipe } from '@app/shared/pipes/relative-url/relative-url.pipe';
 import { AssetsService } from '@app/services/assets.service';
 import { environment } from '@environments/environment';
-import { ElectrsApiService } from '@app/services/electrs-api.service';
 
 interface SvgLine {
   path: string;
@@ -73,15 +70,12 @@ export class TxBowtieGraphComponent implements OnInit, OnChanges {
   hoverLine: Xput | void = null;
   hoverConnector: boolean = false;
   tooltipPosition = { x: 0, y: 0 };
-  outspends: Outspend[] = [];
+  @Input() outspends: OutputStates = [];
   zeroValueWidth = 60;
   zeroValueThickness = 20;
   hasLine: boolean;
   assetsMinimal: any;
   nativeAssetId = this.stateService.network === 'liquidtestnet' ? environment.nativeTestAssetId : environment.nativeAssetId;
-
-  outspendsSubscription: Subscription;
-  refreshOutspends$: ReplaySubject<string> = new ReplaySubject();
 
   gradientColors = {
     '': ['var(--mainnet-alt)', 'var(--primary)', 'color-mix(in srgb, var(--mainnet-alt) 1%, transparent)'],
@@ -102,7 +96,6 @@ export class TxBowtieGraphComponent implements OnInit, OnChanges {
     private router: Router,
     private relativeUrlPipe: RelativeUrlPipe,
     public stateService: StateService,
-    private electrsApiService: ElectrsApiService,
     private assetsService: AssetsService,
     @Inject(LOCALE_ID) private locale: string,
   ) {
@@ -112,51 +105,19 @@ export class TxBowtieGraphComponent implements OnInit, OnChanges {
   }
 
   ngOnInit(): void {
-    this.initGraph();
-
     if (this.network === 'liquid' || this.network === 'liquidtestnet') {
       this.assetsService.getAssetsMinimalJson$.subscribe((assets) => {
         this.assetsMinimal = assets;
       });
     }
-
-    this.outspendsSubscription = merge(
-      this.refreshOutspends$
-        .pipe(
-          switchMap((txid) => {
-            if (!this.cached) {
-              return this.electrsApiService.cachedRequest(this.electrsApiService.getOutspendsBatched$, 250, [txid]);
-            } else {
-              return of(null);
-            }
-          }),
-          tap((outspends: Outspend[][]) => {
-            if (!this.tx || !outspends || !outspends.length) {
-              return;
-            }
-            this.outspends = outspends[0];
-          }),
-        ),
-      this.stateService.utxoSpent$
-        .pipe(
-          tap((utxoSpent) => {
-            for (const i in utxoSpent) {
-              this.outspends[i] = {
-                spent: true,
-                txid: utxoSpent[i].txid,
-                vin: utxoSpent[i].vin,
-              };
-            }
-          }),
-        ),
-    ).subscribe(() => {});
   }
 
-  ngOnChanges(): void {
-    this.initGraph();
-    if (!this.cached) {
-      this.refreshOutspends$.next(this.tx.txid);
+  ngOnChanges(changes): void {
+    if (changes.tx || changes.outspends) {
+      this.hoverLine = null;
+      this.hoverConnector = false;
     }
+    if (Object.keys(changes).some(key => key !== 'outspends')) { this.initGraph(); }
   }
 
   initGraph(): void {

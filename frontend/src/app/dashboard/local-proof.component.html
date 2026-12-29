@@ -1,0 +1,68 @@
+<div class="local-proof" (keydown.escape)="clearOnEscape($event, pick)">
+  <input type="file" #field class="proof-file" accept="image/jpeg" hidden (change)="choose(field)">
+  <div class="proof-tools" (dragover)="$event.preventDefault()" (drop)="drop($event)">
+  <button class="proof-pick" #pick type="button" (click)="field.click()" i18n="@@print1100.pick">Compare my JPEG</button>
+  <small class="proof-private" i18n="@@print1100.local">On this device · no upload</small>
+  <div class="proof-examples">
+    <button class="proof-copy" type="button" [attr.aria-pressed]="example === 'copy'" (click)="demonstrate(false)" i18n="@@print1100.copy">Try an exact copy</button>
+    <button class="proof-change" type="button" [attr.aria-pressed]="example === 'changed'" (click)="demonstrate(true)" i18n="@@print1100.change">Change last byte</button>
+  </div>
+  </div>
+  <div class="proof-result" role="status">
+    @if (example) { <small class="proof-demo" i18n="@@print1100.demo">Demo copy</small> }
+    @if (state() === 'different' && size !== original.length / 2) {
+      <div class="proof-sizes" dir="ltr">{{size | number}} B ≠ {{original.length / 2 | number}} B</div>
+      <span class="proof-notread" i18n="@@print1100.length">Lengths differ. Bytes were not read.</span>
+    }
+    @switch (state()) {
+      @case ('multiple') { <span class="proof-one" i18n="@@print1100.one">Choose one file at a time.</span> }
+      @case ('empty') { <span class="proof-empty" i18n="@@print1100.empty">Empty file. Pick another.</span> }
+      @case ('match') { <strong class="proof-exact" i18n="@@print1100.same">Same JPEG bytes</strong> }
+      @case ('different') { <strong class="proof-different" i18n="@@print1100.diff">Different bytes</strong> }
+      @case ('reading') { <span class="proof-busy" i18n="@@print1100.read">Reading locally…</span> }
+      @case ('error') { <span class="proof-error" i18n="@@print1100.error">Could not read file. Try again.</span> }
+    }
+    @if (state() === 'match') {
+      <span class="proof-seal" dir="ltr">{{size | number}} / {{original.length / 2 | number}} B</span>
+      <div class="proof-rail" aria-hidden="true">@for (i of ticks; track i) { <i></i> }</div>
+      <small class="proof-scope" i18n="@@print1100.scope">Only this image was checked. This does not prove ownership.</small>
+      <a class="proof-twins" [routerLink]="['/collections' | relativeUrl]" [queryParams]="{id:handId, gallery:0}">
+        <span i18n="@@print1100.twins">Another example · one file, two items</span> · Grum Hand #1 / #4 ↗
+      </a>
+    } @else if (state() === 'different' && !example) {
+      <small class="proof-why" i18n="@@print1100.why">Compared with this image only. Re-saving can change the bytes.</small>
+    }
+    @if (diff) {
+      <span class="proof-total" dir="ltr">{{diff.count | number}} / {{size | number}} B</span>
+      <div class="proof-first"><span i18n="@@print1100.first">First difference at offset</span> <b>{{diff.offset}}</b></div>
+      <div class="proof-band" dir="ltr">
+        @for (n of diff.counts; track $index) {
+          <i aria-hidden="true" [class.inspected]="$index === cursor" [class.altered]="n" [attr.data-changes]="n" [style.--density]="n ? 35 + 65 * n / (size / 32) : 12"></i>
+        }
+        <input class="proof-scrub" #scrub type="range" min="0" max="31" [value]="cursor" (input)="cursor = scrub.valueAsNumber"
+          [attr.aria-valuetext]="range(cursor) + ' · Δ ' + diff.counts[cursor] + ' B'" aria-label="Inspect file differences" i18n-aria-label="@@print1100.inspect">
+      </div>
+      <div class="proof-controls">
+        <button type="button" class="proof-prev" [disabled]="cursor === neighbor(-1)" (click)="cursor = neighbor(-1)" aria-label="Previous changed range" i18n-aria-label="@@print1100.prev">‹</button>
+        <span class="proof-window"><span i18n="@@print1100.range">File range</span> <b dir="ltr">{{range(cursor)}}</b> <span class="proof-hits" dir="ltr">Δ {{diff.counts[cursor]}} B</span></span>
+        <button type="button" class="proof-next" [disabled]="cursor === neighbor(1)" (click)="cursor = neighbor(1)" aria-label="Next changed range" i18n-aria-label="@@print1100.next">›</button>
+      </div>
+      @if (diff.points[cursor]; as point) {
+      <div class="proof-pair">
+        <span class="proof-at" dir="ltr">JPEG &#64;{{point.offset}}</span>
+        <span><small i18n="@@print1100.chain">On chain</small><b class="proof-chain">{{hex(point.chain)}}</b></span>
+        <span><small i18n="@@print1100.here">Local</small><b class="proof-local">{{hex(point.local)}}</b></span>
+      </div>
+      <a class="proof-byte" [routerLink]="['/tx' | relativeUrl, tx]" [queryParams]="{byte: jpegStart + point.offset}" fragment="bytes">
+        <span i18n="@@print1100.byte">Transaction byte</span> {{jpegStart + point.offset}} ↗
+      </a>
+      }
+    }
+  </div>
+  @if (state() !== 'idle') {
+    <button type="button" class="proof-clear" (click)="reset(); pick.focus()">
+      @if (state() === 'reading') { <span class="proof-cancel" i18n="@@print1100.cancel">Stop waiting</span> }
+      @else { <span i18n="@@print1100.clear">Clear comparison</span> }
+    </button>
+  }
+</div>

@@ -1,11 +1,15 @@
+import { transactionLink } from '@app/shared/transaction-link';
+import { cachedTransaction, transactionSource } from '@app/shared/transaction-source';
 import { Component, OnInit, OnDestroy, HostListener, Inject, ChangeDetectorRef, ChangeDetectionStrategy, NgZone } from '@angular/core';
 import { ElectrsApiService } from '@app/services/electrs-api.service';
-import { ActivatedRoute, ParamMap, Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import {
+  distinctUntilChanged,
   switchMap,
   filter,
   catchError,
   retryWhen,
+  takeUntil,
   delay,
   mergeMap,
   tap,
@@ -13,7 +17,7 @@ import {
   startWith
 } from 'rxjs/operators';
 import { Transaction } from '@interfaces/electrs.interface';
-import { of, merge, Subscription, Observable, Subject, throwError, combineLatest, BehaviorSubject } from 'rxjs';
+import { EMPTY, of, merge, Subscription, Observable, Subject, throwError, combineLatest, BehaviorSubject } from 'rxjs';
 import { StateService } from '@app/services/state.service';
 import { CacheService } from '@app/services/cache.service';
 import { WebsocketService } from '@app/services/websocket.service';
@@ -61,6 +65,7 @@ export class TrackerComponent implements OnInit, OnDestroy {
   network = '';
   tx: Transaction;
   txId: string;
+  detailsId: string;
   txInBlockIndex: number;
   mempoolPosition: MempoolPosition;
   accelerationPositions: AccelerationPosition[];
@@ -101,6 +106,8 @@ export class TrackerComponent implements OnInit, OnDestroy {
   fetchCpfp$ = new Subject<string>();
   fetchRbfHistory$ = new Subject<string>();
   fetchCachedTx$ = new Subject<string>();
+  private readonly reset$ = new Subject<void>();
+  private readonly retry$ = new Subject<void>();
   fetchAcceleration$ = new Subject<string>();
   fetchMiningInfo$ = new Subject<{ hash: string, height: number, txid: string }>();
   txChanged$ = new BehaviorSubject<boolean>(false); // triggered whenever this.tx changes (long term, we should refactor to make this.tx an observable itself)
@@ -195,9 +202,8 @@ export class TrackerComponent implements OnInit, OnDestroy {
               }),
               delay(2000)
             )),
-            catchError(() => {
-              return of(null);
-            })
+            catchError(() => of(null)),
+            takeUntil(this.reset$)
           )
         ),
         catchError(() => {
@@ -208,15 +214,10 @@ export class TrackerComponent implements OnInit, OnDestroy {
         this.setCpfpInfo(cpfpInfo);
       });
 
-    this.fetchRbfSubscription = this.fetchRbfHistory$
-    .pipe(
-      switchMap((txId) =>
-        this.apiService
-          .getRbfHistory$(txId)
-      ),
-      catchError(() => {
-        return of(null);
-      })
+    this.fetchRbfSubscription = this.fetchRbfHistory$.pipe(
+      switchMap(txId => this.apiService.getRbfHistory$(txId).pipe(
+        catchError(() => of(null)), takeUntil(this.reset$)
+      ))
     ).subscribe((rbfResponse) => {
       this.rbfInfo = rbfResponse?.replacements;
       this.rbfReplaces = rbfResponse?.replaces || null;
@@ -241,42 +242,33 @@ export class TrackerComponent implements OnInit, OnDestroy {
       }
     });
 
-    this.fetchCachedTxSubscription = this.fetchCachedTx$
-    .pipe(
-      tap(() => {
-        this.loadingCachedTx = true;
-      }),
-      switchMap((txId) =>
-        this.apiService
-          .getRbfCachedTx$(txId)
-      ),
-      catchError(() => {
-        return of(null);
-      })
+    this.fetchCachedTxSubscription = this.fetchCachedTx$.pipe(
+      tap(() => { this.loadingCachedTx = true; }),
+      switchMap(id => cachedTransaction(id, this.apiService.getRbfCachedTx$(id), this.reset$))
     ).subscribe((tx) => {
       this.loadingCachedTx = false;
+      this.cd.markForCheck();
+      if (this.tx) { return; }
       if (!tx) {
         this.seoService.logSoft404();
         return;
       }
       this.seoService.clearSoft404();
 
-      if (!this.tx) {
-        this.tx = tx;
-        this.checkAccelerationEligibility();
-        this.isCached = true;
-        if (tx.fee === undefined) {
-          this.tx.fee = 0;
-        }
-        this.tx.feePerVsize = tx.fee / (tx.weight / 4);
-        this.isLoadingTx = false;
-        this.error = undefined;
-        this.waitingForTransaction = false;
-        this.transactionTime = tx.firstSeen || 0;
-
-        this.fetchRbfHistory$.next(this.tx.txid);
-        this.txChanged$.next(true);
+      this.tx = tx;
+      this.checkAccelerationEligibility();
+      this.isCached = true;
+      if (tx.fee === undefined) {
+        this.tx.fee = 0;
       }
+      this.tx.feePerVsize = tx.fee / (tx.weight / 4);
+      this.isLoadingTx = false;
+      this.error = undefined;
+      this.waitingForTransaction = false;
+      this.transactionTime = tx.firstSeen || 0;
+
+      this.fetchRbfHistory$.next(this.tx.txid);
+      this.txChanged$.next(true);
     });
 
     this.fetchAccelerationSubscription = this.fetchAcceleration$.pipe(
@@ -285,10 +277,9 @@ export class TrackerComponent implements OnInit, OnDestroy {
         this.accelerationInfo = null;
       }),
       switchMap((blockHash: string) => {
-        return this.servicesApiService.getAllAccelerationHistory$({ blockHash }, null, this.txId);
-      }),
-      catchError(() => {
-        return of(null);
+        return this.servicesApiService.getAllAccelerationHistory$({ blockHash }, null, this.txId).pipe(
+          catchError(() => of([])), takeUntil(this.reset$)
+        );
       })
     ).subscribe((accelerationHistory) => {
       for (const acceleration of accelerationHistory) {
@@ -343,10 +334,7 @@ export class TrackerComponent implements OnInit, OnDestroy {
               return of(null);
             })
           ) : of(isCoinbase ? { coinbase: true } : null)
-        ]);
-      }),
-      catchError(() => {
-        return of(null);
+        ]).pipe(takeUntil(this.reset$));
       })
     ).subscribe(([pool, auditStatus]) => {
       this.pool = pool;
@@ -396,23 +384,24 @@ export class TrackerComponent implements OnInit, OnDestroy {
 
     this.subscription = this.zoneService.wrapObservable(this.route.paramMap
       .pipe(
-        switchMap((params: ParamMap) => {
-          const urlMatch = (params.get('id') || '').split(':');
-          if (urlMatch.length === 2 && urlMatch[1].length === 64) {
-            const vin = parseInt(urlMatch[0], 10);
-            this.txId = urlMatch[1];
-          } else {
-            this.txId = urlMatch[0];
-          }
+        map(params => {
+          this.detailsId = params.get('id') || '';
+          this.cd.markForCheck();
+          return transactionLink(this.detailsId).id;
+        }),
+        distinctUntilChanged(),
+        switchMap(id => {
+          this.txId = id;
           this.seoService.setTitle(
             $localize`:@@bisq.transaction.browser-title:Transaction: ${this.txId}:INTERPOLATION:`
           );
-          const network = this.stateService.network === 'liquid' || this.stateService.network === 'liquidtestnet' ? 'Liquid' : 'Bitcoin';
+          const network = this.stateService.network === 'liquid' || this.stateService.network === 'liquidtestnet' ? 'Liquid' : 'OP_CAT Layer';
           const seoDescription = seoDescriptionNetwork(this.stateService.network);
           this.seoService.setDescription($localize`:@@meta.description.bitcoin.transaction:Get real-time status, addresses, fees, script info, and more for ${network}${seoDescription} transaction with txid ${this.txId}.`);
           this.resetTransaction();
           return merge(
             of(true),
+            this.retry$,
             this.stateService.connectionState$.pipe(
               filter(
                 (state) => state === 2 && this.tx && !this.tx.status?.confirmed
@@ -421,25 +410,18 @@ export class TrackerComponent implements OnInit, OnDestroy {
           );
         }),
         switchMap(() => {
-          let transactionObservable$: Observable<Transaction>;
-          const cached = this.cacheService.getTxFromCache(this.txId);
-          if (cached && cached.fee !== -1) {
-            transactionObservable$ = of(cached);
-          } else {
-            transactionObservable$ = this.electrsApiService
-              .getTransaction$(this.txId)
-              .pipe(
-                catchError(this.handleLoadElectrsTransactionError.bind(this))
-              );
-          }
-          return merge(
-            transactionObservable$,
-            this.stateService.mempoolTransactions$
+          const id = this.txId;
+          return transactionSource(
+            id, this.cacheService.getTxFromCache(id),
+            () => this.electrsApiService.getTransaction$(id),
+            this.stateService.mempoolTransactions$,
+            error => this.tx ? EMPTY : this.handleLoadElectrsTransactionError(error)
           );
         }),
       ))
       .subscribe((tx: Transaction) => {
           if (!tx) {
+            this.cd.markForCheck();
             this.loadingPosition = false;
             this.fetchCachedTx$.next(this.txId);
             this.seoService.logSoft404();
@@ -523,7 +505,7 @@ export class TrackerComponent implements OnInit, OnDestroy {
         }
       );
 
-    this.stateService.txConfirmed$.subscribe(([txConfirmed, block]) => {
+    this.subscription.add(this.stateService.txConfirmed$.subscribe(([txConfirmed, block]) => {
       if (txConfirmed && this.tx && !this.tx.status.confirmed && txConfirmed === this.tx.txid) {
         this.tx.status = {
           confirmed: true,
@@ -542,7 +524,7 @@ export class TrackerComponent implements OnInit, OnDestroy {
         this.fetchAcceleration$.next(block.id);
         this.fetchMiningInfo$.next({ hash: block.id, height: block.height, txid: this.tx.txid });
       }
-    });
+    }));
 
     this.txReplacedSubscription = this.stateService.txReplaced$.subscribe((rbfTransaction) => {
       if (!this.tx) {
@@ -627,20 +609,28 @@ export class TrackerComponent implements OnInit, OnDestroy {
     )
   }
 
-  handleLoadElectrsTransactionError(error: any): Observable<any> {
-    if (error.status === 404 && /^[a-fA-F0-9]{64}$/.test(this.txId)) {
+  @HostListener('window:online')
+  retryTransaction(): void {
+    if (!this.error || this.tx || this.isLoadingTx || this.loadingCachedTx) { return; }
+    this.resetTransaction();
+    this.retry$.next();
+  }
+
+  private handleLoadElectrsTransactionError(error: unknown): Observable<null> {
+    if ((error as { status?: number })?.status === 404 && /^[a-fA-F0-9]{64}$/.test(this.txId)) {
       this.websocketService.startMultiTrackTransaction(this.txId);
       this.waitingForTransaction = true;
     }
     this.error = error;
     this.seoService.logSoft404();
     this.isLoadingTx = false;
-    return of(false);
+    return of(null);
   }
 
   getTransactionTime() {
     this.apiService
       .getTransactionTimes$([this.tx.txid])
+      .pipe(catchError(() => of([])), takeUntil(this.reset$))
       .subscribe((transactionTimes) => {
         if (transactionTimes?.length) {
           this.transactionTime = transactionTimes[0];
@@ -764,6 +754,10 @@ export class TrackerComponent implements OnInit, OnDestroy {
   }
 
   resetTransaction() {
+    this.reset$.next();
+    this.isCached = false;
+    this.loadingCachedTx = false;
+    this.currencyChangeSubscription?.unsubscribe();
     this.error = undefined;
     this.tx = null;
     this.txChanged$.next(true);
@@ -811,6 +805,9 @@ export class TrackerComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.reset$.next();
+    this.reset$.complete();
+    this.retry$.complete();
     this.subscription.unsubscribe();
     this.fetchCpfpSubscription.unsubscribe();
     this.fetchRbfSubscription.unsubscribe();

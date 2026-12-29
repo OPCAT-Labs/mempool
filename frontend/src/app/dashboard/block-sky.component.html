@@ -1,0 +1,202 @@
+<section class="workbench" (keydown.escape)="dismiss($event)">
+  <header>
+    <div class="context">
+      <button type="button" class="leave-orbit" (click)="leave.emit()" aria-label="Back to overview" i18n-aria-label="@@section.close" title="Back to overview" i18n-title="@@section.close">
+        <svg viewBox="0 0 20 20"><path d="M17 10H3m6-6-6 6 6 6"/></svg>
+      </button>
+      <h1 tabindex="-1" i18n="@@section.compare">Compare blocks</h1>
+      <span class="context-tag">OP_CAT <span>/</span> AuxPoW</span>
+    </div>
+    <div class="query"><ng-content></ng-content></div>
+  </header>
+  @if(!online && at===null && !loading){
+    <div class="notice" role="status" i18n="@@section.delayed">Live feed unavailable. Data may be delayed.</div>
+  }
+  @if(inside){
+    <div class="bar tx-bar">
+      <button type="button" class="back-sky" (click)="back()">
+        <svg viewBox="0 0 20 20"><path d="m12 4-6 6 6 6"/></svg>
+        <span i18n="@@section.map">Merged mining</span>
+      </button>
+      @if(at===null&&blocks[0]&&blocks[0].id!==inside.id){
+        <button type="button" class="ring-tip" (click)="follow()"><span i18n="@@orbit.sky.follow">Open latest</span> #{{blocks[0].height}} →</button>
+      }
+    </div>
+    <app-orbit-tx [block]="inside"/>
+  } @else {
+    <div class="bar">
+      <div class="scales">
+        <button type="button" [attr.aria-pressed]="selectedMetric==='tx'" (click)="switchMetric('tx', includeSystem)">{{countLabel}}</button>
+        <button type="button" [attr.aria-pressed]="selectedMetric==='bytes'" (click)="switchMetric('bytes')" i18n="@@section.bytes">Block size</button>
+        <button type="button" [attr.aria-pressed]="selectedMetric==='fees'" (click)="switchMetric('fees')" i18n="@@section.fees">Fees</button>
+      </div>
+      <div class="sky-steps" dir="ltr">
+        @if(blocks.length) {
+          <span class="window">{{blocks[0].timestamp*1000|date:'yyyy-MM-dd':'UTC'}} <span>UTC</span></span>
+        }
+        <button class="sky-earlier" type="button" [disabled]="!blocks.length||blocks[0].height<6" (click)="shift(-6)"
+          title="Previous six blocks" i18n-title="@@section.before" aria-label="Previous six blocks" i18n-aria-label="@@section.before">
+          <svg viewBox="0 0 20 20"><path d="m12 4-6 6 6 6"/></svg>
+        </button>
+        <button class="sky-live" type="button" [class.here]="at===null&&online" [disabled]="at===null" (click)="shift(0)" i18n="@@section.latest">Latest</button>
+        <button class="sky-later" type="button" [disabled]="at===null||!tip||!blocks.length" (click)="shift(6)"
+          title="Next six blocks" i18n-title="@@section.after" aria-label="Next six blocks" i18n-aria-label="@@section.after">
+          <svg viewBox="0 0 20 20"><path d="m8 4 6 6-6 6"/></svg>
+        </button>
+      </div>
+    </div>
+    @if(missing) {
+      <div class="missing-star notice" role="status">
+        #{{start}} · <span i18n="@@orbit.sky.missing">Outside this window</span>
+        <button type="button" class="recover" (click)="move.emit(start)" i18n="@@orbit.sky.recover">Find this block</button>
+      </div>
+    }
+    @if(focus;as current) {
+      <div class="chart" [class.testnet]="state.isAnyTestnet()" [class.discrete]="selectedMetric==='tx'&&maximum<=32" dir="ltr">
+        <div *ngIf="!state.isAnyTestnet()" class="labels bitcoin"><b>BTC</b><span i18n="@@section.target">Target height</span><small class="qualifier" i18n="@@chart500.notFinal">Not a confirmation</small></div>
+        <div class="labels sidechain"><b>OP_CAT</b><span i18n="@@section.height">Block height</span></div>
+        <div class="gauge" aria-hidden="true"><span>@if(maximum>0){ {{maximum|number}} <small>{{unit}}</small>}</span><span>0</span></div>
+        <div *ngIf="!state.isAnyTestnet()" class="targets">
+          @for(span of spans;track span.start){
+            <button class="target" type="button" [style.--span]="span.width" [disabled]="span.height===null"
+              [class.connected]="span.height!==null&&span.height===current.candidate"
+              [attr.aria-pressed]="grouped&&span.height!==null&&span.height===current.candidate"
+              (click)="toggleCandidate(span)">
+              @if(span.height!==null){
+                <span>#{{span.height}}</span>
+                @if(span.width>1){<small>× {{span.width}}</small>}
+              } @else {<span class="unread" i18n="@@chart500.unknown">Unknown</span>}
+            </button>
+          }
+        </div>
+        <div class="outputs">
+          @for(c of columns;track c.block.id;let i=$index){
+            <button class="slot" [class.linked]="same(c)" type="button"
+              (click)="select(c)" (keydown)="key($event,i)" [attr.tabindex]="c===current?0:-1"
+              [attr.data-hash]="c.block.id" [attr.aria-describedby]="'slot-data-'+i" [attr.aria-pressed]="c===current" [attr.aria-label]="'#'+c.block.height"
+              [class.active]="c===current" [class.pinned]="baseline?.id===c.block.id"
+              [class.dimmed]="grouped&&current.candidate!==null&&!same(c)">
+              <span class="visually-hidden sr-only" [id]="'slot-data-'+i">{{(measure(c.block)|number)??'—'}} {{unit}}, {{c.block.extras?.pool?.name}}@if(!state.isAnyTestnet()){, BTC <span i18n="@@section.target">Target height</span> {{c.candidate??'—'}} }</span>
+              <span class="slot-id">#{{c.block.height}}</span>
+              <time>{{c.block.timestamp*1000|date:'HH:mm:ss':'UTC'}}</time>
+              <span class="operator" [title]="c.block.extras?.pool?.name || ''">{{c.block.extras?.pool?.name || '—'}}</span>
+              <span class="mass-label">{{(measure(c.block)|number)??'—'}} <small>{{unit}}</small></span>
+              <span class="scale-track" aria-hidden="true"><i [style.--value]="share(c.block)+'%'" [style.--pieces]="measure(c.block) || 1">
+                  @if(showingRecords && count(c.block) !== null){<span class="subsidy"></span>}
+                </i>
+                @if(guide!==null){<span class="datum" [style.--reference]="guide+'%'"></span>}
+              </span>
+            </button>
+          }
+        </div>
+      </div>
+      @if(allZero){<div class="no-values" role="status" i18n="@@chart500.zero">All values in this view are zero.</div>}
+      <div *ngIf="!state.isAnyTestnet() || selectedMetric==='tx'" class="footline">
+        @if(selectedMetric==='tx'){
+          <div class="legend-row">
+            @if(showingRecords){<span class="legend" i18n="@@opcat.recordLegend">Each block includes one system record.</span>}
+            <button type="button" class="ordinary" [attr.aria-pressed]="showingRecords" (click)="switchMetric('tx',!showingRecords)">
+              <span aria-hidden="true">{{showingRecords?'✓':''}}</span><span i18n="@@opcat.includeSystem">Include system record #0</span>
+            </button>
+          </div>
+        } @else {<span i18n="@@chart500.caution">BTC targets come from parent coinbases. They do not indicate Bitcoin confirmation.</span>}
+        <button *ngIf="!state.isAnyTestnet()" class="job-toggle" type="button" [disabled]="current.candidate===null" [attr.aria-pressed]="grouped" (click)="grouped=!grouped">
+          <span i18n="@@section.group">Same target</span>
+          @if(current.candidate!==null){<b>{{cohort.count}} / {{blocks.length}}</b>}
+          <svg viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg>
+        </button>
+      </div>
+      @if(grouped&&current.candidate!==null){
+        <div class="job-group">
+          <b>BTC #{{current.candidate}}</b>
+          @if(splitTarget){<span class="separated" i18n="@@chart500.split">Includes separate runs in this view</span>}
+          <span>{{cohort.count}} <span i18n="@@orbit.sky.blocks">blocks</span></span>
+          <span i18n="@@chart500.scope">In this view only</span>
+          @if(duration!==null){
+            <span class="duration"><span i18n="@@chart500.duration">Time span</span> {{duration|number}} s</span>
+          }
+          @if(clockAnomaly){<span class="reverse-note" i18n="@@chart500.clock">Marked block predates its predecessor.</span>}
+          <div class="members">
+            <div class="member-fields"><span>OP_CAT</span><span>{{countLabel}}</span><span><span i18n="@@section.bytes">Block size</span> · B</span><span><span i18n="@@section.fees">Fees</span> · sat</span></div>
+            @for(row of columns;track row.block.id){
+              @if(same(row)){
+                <button type="button" class="group-line" [class.clock-anomaly]="row.reversed" (click)="select(row)" [attr.aria-pressed]="row===current">
+                  <span>#{{row.block.height}}</span><span class="net">{{(count(row.block) | number) ?? '—'}}</span>
+                  <span>{{row.block.size|number}}</span><span>{{(fee(row.block)|number)??'—'}}</span>
+                </button>
+              }
+            }
+            <div class="subtotal" role="status"><strong i18n="@@chart500.total">Total</strong><span>{{(cohort.tx|number) ?? '—'}}</span><span>{{cohort.bytes|number}}</span><span>{{(cohort.fees|number)??'—'}} sat</span></div>
+          </div>
+        </div>
+      }
+      @if(current.block;as b){
+        <div class="sky-details">
+          <div class="block-head">
+            <div class="pair">
+              <a class="block-id" [routerLink]="['/block'|relativeUrl,b.id]">#{{b.height}}<svg viewBox="0 0 20 20"><path d="M5 15 15 5M6 5h9v9"/></svg></a>
+              <span *ngIf="!state.isAnyTestnet()" class="job-height" title="Target height" i18n-title="@@section.target">{{current.candidate===null?'—':'BTC #'+current.candidate}}</span>
+            </div>
+            <div class="operations">
+              <button type="button" class="reference" [attr.aria-pressed]="!!baseline" (click)="baseline=baseline?null:b">
+                <svg viewBox="0 0 20 20"><path d="M6 3h8m-7 0v5l-3 4h12l-3-4V3M10 12v5"/></svg>
+                @if(baseline){<span i18n="@@orbit.sky.clear">Clear baseline</span>}@else{<span i18n="@@orbit.sky.pin">Pin for comparison</span>}
+              </button>
+              <button type="button" class="open-ring" (click)="open(current)"><span i18n="@@section.open">View transactions</span><svg viewBox="0 0 20 20"><path d="M3 10h14m-6-6 6 6-6 6"/></svg></button>
+            </div>
+          </div>
+          <dl>
+            <div><dt i18n>Mining pool</dt><dd>{{b.extras?.pool?.name||'—'}}</dd></div>
+            <div class="stamp"><dt i18n="@@section.time">Block time · UTC</dt><dd>{{b.timestamp*1000|date:'yyyy-MM-dd HH:mm:ss':'UTC'}}</dd></div>
+            <div [class.net-count]="!showingRecords"><dt>{{countLabel}}</dt><dd>{{(count(b)|number) ?? '—'}}</dd></div>
+            <div><dt i18n="@@section.bytes">Block size</dt><dd>{{b.size|number}} <small>B</small></dd></div>
+            <div><dt i18n="@@section.fees">Fees</dt><dd>{{(fee(b)|number)??'—'}} <small>sat</small></dd></div>
+          </dl>
+          @if(baseline;as ref){
+            <div class="relative" role="status">
+              @if(ref.id===b.id){
+                <span class="pin-hint"><b>#{{ref.height}}</b> · <span i18n="@@chart500.hint">Pinned. Select another block to compare.</span></span>
+              } @else {
+                <div class="delta-tools">
+                  <b><span i18n="@@chart500.base">Baseline</span> #{{ref.height}}</b>
+                  <button type="button" class="reverse" (click)="swap()"><span aria-hidden="true">⇄</span><span i18n="@@chart500.swap">Swap blocks</span></button>
+                  <span class="time-diff"><span i18n="@@chart500.time">Time difference</span> {{difference(b.timestamp,ref.timestamp)}} s</span>
+                </div>
+                <table class="comparison-table" dir="ltr">
+                  <thead><tr><th i18n="@@chart500.block">Block</th><th>{{countLabel}}</th><th i18n="@@section.bytes">Block size</th><th i18n="@@section.fees">Fees</th></tr></thead>
+                  <tbody>
+                    <tr><th><b>#{{ref.height}}</b></th><td>{{(count(ref)|number) ?? '—'}}</td><td>{{ref.size|number}} B</td><td>{{(fee(ref)|number)??'—'}} sat</td></tr>
+                    <tr><th>#{{b.height}}</th><td>{{(count(b)|number) ?? '—'}}</td><td>{{b.size|number}} B</td><td>{{(fee(b)|number)??'—'}} sat</td></tr>
+                    <tr class="difference"><th i18n="@@chart500.diff">Change</th><td>{{difference(count(b),count(ref))}}</td><td>{{difference(b.size,ref.size)}} B</td><td>{{difference(fee(b),fee(ref))}} sat</td></tr>
+                  </tbody>
+                </table>
+              }
+            </div>
+          }
+        </div>
+        <div class="verification">
+          <div class="copy-view"><span i18n="@@chart500.copy">Link to this block window</span>
+            <app-clipboard [text]="viewUrl" title="Copy window link" i18n-title="@@chart500.copyTip"/>
+          </div>
+        <details class="hashes">
+          <summary i18n="@@chart500.hashes">Inspect block hashes</summary>
+          @for(row of columns;track row.block.id){
+            <div [class.current-key]="current===row">
+              <a [routerLink]="['/block'|relativeUrl,row.block.id]">#{{row.block.height}}</a>
+              <code dir="ltr">{{row.block.id}}</code>
+              <app-clipboard [text]="row.block.id" title="Copy block hash" i18n-title/>
+            </div>
+          }
+        </details>
+        </div>
+      }
+    } @else {
+      <div class="empty-period" role="status">
+        @if(loading){<span i18n>Loading...</span>}@else{
+          <span i18n="@@orbit.sky.none">Unable to load a continuous block window</span>
+          <button type="button" (click)="move.emit(at)" i18n="@@orbit.sky.retry">Retry</button>
+        }
+      </div>
+    }
+  }
+</section>

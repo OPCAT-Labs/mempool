@@ -1,114 +1,851 @@
-<div class="dropdown-menu show" *ngIf="results" [hidden]="!results.hashQuickMatch && !results.otherNetworks.length && !results.addresses.length && !results.nodes.length && !results.channels.length && !results.liquidAsset.length && !results.pools.length && !results.tokens.length">
-  <ng-template [ngIf]="results.blockHeight">
-    <div class="card-title" i18n="search.bitcoin-block-height">{{ networkName }} Block Height</div>
-    <button (click)="clickItem(0)" [class.active]="0 === activeIdx" type="button" role="option" class="dropdown-item">
-      <ng-container *ngTemplateOutlet="goTo; context: { $implicit: results.searchText }"></ng-container>
-    </button>
-  </ng-template>
-  <ng-template [ngIf]="results.dateTime">
-    <div class="card-title" i18n="search.bitcoin-block-date">Date</div>
-    <button (click)="clickItem(0)" [class.active]="0 === activeIdx" type="button" role="option" class="dropdown-item">
-      <ng-container *ngTemplateOutlet="goTo; context: { $implicit: results.searchText }"></ng-container>
-    </button>
-  </ng-template>
-  <ng-template [ngIf]="results.unixTimestamp">
-    <div class="card-title" i18n="search.bitcoin-block-timestamp">Timestamp</div>
-    <button (click)="clickItem(0)" [class.active]="0 === activeIdx" type="button" role="option" class="dropdown-item">
-      <ng-container *ngTemplateOutlet="goTo; context: { $implicit: results.searchText }"></ng-container>
-    </button>
-  </ng-template>
-  <ng-template [ngIf]="results.txId && !results.liquidAsset.length">
-    <div class="card-title" i18n="search.bitcoin-transaction">{{ networkName }} Transaction</div>
-    <button (click)="clickItem(0)" [class.active]="0 === activeIdx" type="button" role="option" class="dropdown-item">
-      <ng-container *ngTemplateOutlet="goTo; context: { $implicit: results.searchText | shortenString : 13 }"></ng-container>
-    </button>
-  </ng-template>
-  <ng-template [ngIf]="results.address && !results.publicKey">
-    <div class="card-title" i18n="search.bitcoin-address">{{ networkName }} Address</div>
-    <button (click)="clickItem(0)" [class.active]="0 === activeIdx" type="button" role="option" class="dropdown-item">
-      <ng-container *ngTemplateOutlet="goTo; context: { $implicit: results.searchText | shortenString : isMobile ? 17 : 30 }"></ng-container>
-    </button>
-  </ng-template>
-  <ng-template [ngIf]="results.blockHash">
-    <div class="card-title" i18n="search.bitcoin-block">{{ networkName }} Block</div>
-    <button (click)="clickItem(0)" [class.active]="0 === activeIdx" type="button" role="option" class="dropdown-item">
-      <ng-container *ngTemplateOutlet="goTo; context: { $implicit: results.searchText | shortenString : 13 }"></ng-container>
-    </button>
-  </ng-template>
-  <ng-template [ngIf]="results.addresses.length">
-    <div class="card-title" i18n="search.bitcoin-addresses">{{ networkName }} Addresses</div>
-    <ng-template ngFor [ngForOf]="results.addresses" let-address let-i="index">
-      <button (click)="clickItem(results.hashQuickMatch + i)" [class.active]="(results.hashQuickMatch + i) === activeIdx" type="button" role="option" class="dropdown-item">
-        <ngb-highlight [result]="address | shortenString : isMobile ? 25 : 36" [term]="results.searchText"></ngb-highlight>
-      </button>
+<div class="results" #scroll (mousedown)="keepSearchFocus($event)" (keydown)="movePick($event)">
+  @if (timeOpen) {
+    <section class="date-picker" tabindex="-1" (keydown.escape)="$event.preventDefault(); closeTime()">
+      <div class="time-label"><strong><span i18n="@@polish16.search.time">Find block by time</span></strong>
+        <button type="button" class="erase" (click)="closeTime()"><span i18n="@@polish16.search.dismiss">Back</span></button>
+      </div>
+      <div class="time-zone">
+        <button class="local-zone" type="button" [attr.aria-pressed]="local" (click)="zone(true)"><span i18n="@@polish16.search.local">Local time</span></button>
+        <button class="utc-zone" type="button" [attr.aria-pressed]="!local" (click)="zone(false)">UTC</button>
+      </div>
+      <div class="fields">
+        <label><span i18n="@@polish16.search.date">Date</span><input type="date" (keydown.enter)="$event.preventDefault(); searchTime()" [value]="day" [max]="today" min="1970-01-01" (input)="day=$any($event.target).value"></label>
+        <label><span i18n="@@polish16.search.clock">Time</span><input type="time" (keydown.enter)="$event.preventDefault(); searchTime()" step="1" [value]="clock" (input)="clock=$any($event.target).value"></label>
+      </div>
+      <div class="time-options">
+        @if (state.blocks[0]; as current) {
+          <button class="tip-time" type="button" (click)="setInstant(current.timestamp)"><span i18n="@@polish16.search.last">Latest block</span></button>
+        }
+        <button type="button" class="minus-hour" (click)="preset(1)"><span i18n="@@polish16.search.hour">1 hour ago</span></button>
+        <button type="button" class="minus-day" (click)="preset(24)"><span i18n="@@polish16.search.day">24 hours ago</span></button>
+      </div>
+      @if (timeError) { <p class="time-error" role="alert">{{timeError}}</p> }
+      @else { <div class="utc-stamp" dir="ltr">{{selectedTime*1000 | date:'yyyy-MM-dd HH:mm:ss':'UTC'}} UTC</div> }
+      <button class="find-time" type="button" (click)="searchTime()" [disabled]="!!timeError"><span i18n="@@polish16.search.find">Find block</span> →</button>
+    </section>
+  } @else {
+  @if (empty) {
+    <ng-template #importFile>
+      <input type="file" hidden #localFile class="review-input" accept=".json,application/json" (change)="previewFile(localFile)">
+      <button type="button" class="erase review-load" (click)="localFile.click()"
+        i18n="@@orbit.search.load">Preview JSON</button>
+      @if (fileError === 'network') {
+        <div class="review-error other-network" role="alert" i18n="@@orbit.search.network">Switch to the network used by this checklist.</div>
+      } @else if (fileError) {
+        <div class="review-error" role="alert" i18n="@@orbit.search.invalid">Invalid checklist for this network.</div>
+      }
+      @if (preview && preview.network === saved.network) {
+        <ol class="review-preview">
+          @for (row of preview.rows; track row; let pos = $index) {
+            <li [class.done]="preview.done[pos]">{{preview.done[pos] ? '✓' : '○'}} {{row.title || row.label}}
+              <bdi dir="ltr">{{row.id | shortenString:18}}</bdi>
+            </li>
+          }
+        </ol>
+        @if (preview.scope !== undefined && !preview.rows[preview.scope].block) {
+          <div i18n="@@orbit.search.scope">Candidate not in memory. Showing all pins.</div>
+        }
+        @if (preview.base !== undefined && !preview.rows[preview.base].block) {
+          <div class="no-base" i18n="@@orbit.search.unavailable">Reference outside the loaded blocks. IDs only.</div>
+        }
+        @if (!saved.entries.length) {
+          <button type="button" class="erase review-apply" (click)="applyPreview()"
+            i18n="@@orbit.search.apply">Load checklist</button>
+        } @else if (saved.additions(preview.rows) + saved.entries.length > saved.limit) {
+          <div role="alert" class="review-overflow review-error" i18n="@@orbit.search.full">More than six pins. Unpin items first.</div>
+        } @else if (saved.additions(preview.rows)) {
+          <button type="button" class="erase review-apply" (click)="applyPreview()">
+            <span i18n="@@orbit.search.add">Add new IDs</span> · {{saved.additions(preview.rows)}}
+          </button>
+          <span i18n="@@orbit.search.keep">Existing pins keep their progress.</span>
+        } @else {
+          <span i18n="@@orbit.search.same">All IDs already pinned</span>
+        }
+      }
     </ng-template>
-  </ng-template>
-  <ng-template [ngIf]="results.pools.length">
-    <div class="card-title" i18n="search.mining-pools">Mining Pools</div>
-    <ng-template ngFor [ngForOf]="results.pools" let-pool let-i="index">
-      <button (click)="clickItem(results.hashQuickMatch + results.addresses.length + i)" [class.active]="results.hashQuickMatch + results.addresses.length + i === activeIdx" [class.inactive]="!pool.active" type="button" role="option" class="dropdown-item">
-        <img class="pool-logo" [src]="'/resources/mining-pools/' + pool.slug + '.svg'" onError="this.src = '/resources/mining-pools/default.svg'" [alt]="'Logo of ' + pool.name + ' mining pool'">
-        <ngb-highlight [result]="pool.name" [term]="results.searchText"></ngb-highlight>
-      </button>
-    </ng-template>
-  </ng-template>
-  <ng-template [ngIf]="results.tokens.length">
-    <div class="card-title" i18n="search.cat20-tokens">CAT20 Tokens</div>
-    <ng-template ngFor [ngForOf]="results.tokens" let-token let-i="index">
-      <button (click)="clickItem(results.hashQuickMatch + results.addresses.length + results.pools.length + i)" [class.active]="results.hashQuickMatch + results.addresses.length + results.pools.length + i === activeIdx" type="button" role="option" class="dropdown-item token-item">
-        <div class="token-icon-container">
-          <app-token-icon [tokenId]="token.tokenId"
-                          [symbol]="token.symbol"
-                          [name]="token.name"
-                          [size]="24"
-                          className="token-icon"></app-token-icon>
+    @if (saved.entries.length) {
+      <div class="pins recents">
+        <div class="subheading">
+          <button type="button" class="erase filter-pins" (click)="example.emit('*')">
+            <span aria-hidden="true">✦ </span><span i18n="@@wave.search.pins">Pinned until refresh</span>
+            <span aria-hidden="true"> ↗</span>
+          </button>
+          <button type="button" class="erase review-toggle" [attr.aria-pressed]="compare === 'review'"
+            (click)="compare = compare === 'review' ? '' : 'review'" i18n="@@orbit.search.review">Checklist</button>
+          @if (saved.blocks.length > 1) {
+            <button type="button" class="erase compare-blocks" [attr.aria-pressed]="compare === 'blocks'"
+              (click)="compare = compare === 'blocks' ? '' : 'blocks'" i18n="@@wave.search.compare">Compare blocks</button>
+          }
+          @if (saved.tokens.length > 1) {
+            <button type="button" class="erase compare-tokens" [attr.aria-pressed]="compare === 'tokens'"
+              (click)="compare = compare === 'tokens' ? '' : 'tokens'" i18n="@@wave.search.compareTokens">Compare CAT20</button>
+          }
+          @if (saved.publicList(); as rows) {
+            <button type="button" class="copy-list erase" (click)="copyList(rows)">
+              @if (listState === 'copied' && listContent === rows) {
+                <span role="status" i18n="@@pulse.search.copied">IDs copied</span>
+              } @else { <span i18n="@@pulse.search.copyList">Copy IDs</span> }
+            </button>
+          }
+          @if (saved.entries.length > 1) {
+            <button type="button" class="erase pin-reset" (click)="clearPins()" i18n="@@pulse.search.clear">Unpin all</button>
+          }
+          <span>{{saved.entries.length}} / {{saved.limit}}</span>
         </div>
-        <div class="token-info">
-          <div class="token-name">
-            <ngb-highlight [result]="token.name" [term]="results.searchText"></ngb-highlight>
-            <span class="token-symbol">({{ token.symbol }})</span>
+        @if (listState === 'manual' && listContent === saved.publicList()) {
+          <textarea readonly class="pin-text" rows="3" [value]="listContent" (focus)="$any($event.target).select()" (click)="selectForCopy($event)"
+            aria-label="Public IDs" i18n-aria-label="@@pulse.search.public"></textarea>
+        }
+        @if (compare === 'blocks' && saved.blocks.length > 1) {
+          <div class="pin-chart">
+            <div class="chart-mode">
+              <button type="button" class="chart-tx" [attr.aria-pressed]="!pinFees" (click)="pinFees = false" i18n="@@opcat.userTxs">User txs</button>
+              <button type="button" class="chart-fee" [attr.aria-pressed]="pinFees" (click)="pinFees = true" i18n="@@wave.search.fees">Fees (sat)</button>
+              <span class="pin-total">Σ {{(pinTotal | number) ?? '—'}} {{pinFees ? 'sat' : ''}}</span>
+            </div>
+            <div class="pin-sky" [class.gold]="pinFees">
+              @for (item of compared; track item) {
+                <button type="button" class="pin-spire" [style.--candidate]="candidateColor(item)" [attr.aria-pressed]="pivot === item" (click)="selectPivot(item)"
+                  [attr.aria-label]="'#' + item.summary.height + ' · ' + pinLabel(item)">
+                  <i [style.height.%]="100 * (pinValue(item) ?? 0) / pinPeak">
+                    <b>{{pinLabel(item)}}</b>
+                  </i>
+                </button>
+              }
+            </div>
+            @if (candidates.length) {
+              <div class="pin-candidates">
+                <span i18n="@@orbit.search.parent">BTC candidates</span>
+                @for (group of candidates; track group.height) {
+                  <button type="button" class="pin-candidate" [style.--candidate]="group.color"
+                    [attr.aria-pressed]="saved.view.candidate === group.height" (click)="toggleCandidate(group.height)">
+                    #{{group.height}} × {{group.count}}
+                  </button>
+                }
+                @if (saved.view.candidate) {
+                  <button type="button" class="erase expand-candidate" (click)="expandCandidate()"
+                    i18n="@@orbit.search.expand">Recent sample ↗</button>
+                }
+              </div>
+            }
+            @if (pivot; as base) {
+              <small class="pin-relative"><span i18n="@@pulse.search.delta">Difference from</span> #{{base.summary.height}}</small>
+            } @else { <small i18n="@@pulse.search.base">Pick a tower to compare</small> }
           </div>
-          <div class="token-id">{{ token.tokenId | shortenString : isMobile ? 20 : 30 }}</div>
+          <table class="check-grid block-grid">
+            <thead><tr>
+              <th i18n="@@wave.search.height">Height</th><th i18n="@@wave.search.pool">Pool</th>
+              <th i18n="@@opcat.userTxs">User txs</th><th i18n="@@wave.search.fees">Fees (sat)</th>
+            </tr></thead>
+            <tbody>
+              @for (item of compared; track item) {
+                <tr [class.pivot]="pivot === item">
+                  <td><button type="button" class="pin-jump" (click)="selected.emit(item)">{{item.summary.height}}</button></td><td>{{item.summary.pool || '—'}}</td>
+                  <td>{{(item.summary.count | number) ?? '—'}}</td><td>{{item.summary.fees ?? '—'}}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+        @if (compare === 'tokens' && saved.tokens.length > 1) {
+          <table class="check-grid token-grid">
+            <thead><tr>
+              <th i18n="@@wave.search.symbol">Symbol</th><th>ID</th>
+              <th i18n="@@night.search.deployed">Deployed</th><th i18n="@@wave.search.precision">Decimals</th>
+            </tr></thead>
+            <tbody>
+              @for (item of saved.tokens; track item) {
+                <tr>
+                  <td dir="auto"><button type="button" class="pin-jump" (click)="selected.emit(item)">{{item.asset.symbol || '—'}}</button></td>
+                  <td dir="ltr" [title]="item.id">{{item.id | shortenString:10}}</td>
+                  <td>{{item.asset.height ?? '—'}}</td><td>{{item.asset.decimals ?? '—'}}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+        @if (compare === 'review') {
+          <section class="review">
+            <div class="review-track" aria-hidden="true">
+              @for (pin of reviewGroup; track pin) { <i [class.done]="pin.reviewed"></i> }
+            </div>
+            @if (reviewKinds.length > 1) {
+              <div class="review-kinds">
+                <button type="button" class="erase" [attr.aria-pressed]="reviewGroup.length === saved.entries.length"
+                  (click)="reviewKind = ''" i18n="@@orbit.search.all">All</button>
+                @for (kind of reviewKinds; track kind.label) {
+                  <button type="button" class="erase review-kind" [attr.aria-pressed]="kind.label === reviewKind"
+                    (click)="reviewKind = kind.label">{{kind.label}} · {{kind.count}}</button>
+                }
+              </div>
+            }
+            <div class="review-actions">
+              <span i18n="@@orbit.search.pending">Pending</span>
+              <b role="status">{{remaining.length}}</b>
+              <button type="button" class="erase pending-only" [attr.aria-pressed]="pendingOnly"
+                (click)="pendingOnly = !pendingOnly" i18n="@@orbit.search.only">Pending only</button>
+              @if (remaining[0]; as next) {
+                <button type="button" class="erase review-next" (click)="selected.emit(next)">
+                  <span i18n="@@orbit.search.next">Open pending</span> ↗
+                </button>
+              }
+              @if (!remaining.length) {
+                <span role="status" class="review-complete" i18n="@@orbit.search.complete">All reviewed</span>
+              }
+            </div>
+          </section>
+        }
+        @if (compare === 'review') {
+          @if (lastImport?.network === saved.network && lastImport?.revision === saved.revision) {
+            <button type="button" class="erase undo-review" (click)="undoImport()">
+              <span i18n="@@orbit.search.undo">Undo import</span> · {{lastImport.added.length}}
+            </button>
+          }
+          <details class="review-file">
+            <summary i18n="@@orbit.search.file">Checklist file</summary>
+            @if (saved.report; as json) {
+              <span i18n="@@orbit.search.explain">All pinned IDs and progress. Local names stay private.</span>
+              <textarea class="review-json pin-text" readonly rows="4" dir="ltr" [value]="json"
+                (focus)="$any($event.target).select()" (click)="selectForCopy($event)" aria-label="Checklist JSON" i18n-aria-label="@@orbit.search.json"></textarea>
+              <button type="button" class="erase review-download" (click)="downloadReport(json)"
+                i18n="@@orbit.search.download">Download JSON</button>
+            } @else {
+              <span i18n="@@orbit.search.unsupported">Some records cannot be exported.</span>
+            }
+            <ng-container *ngTemplateOutlet="importFile"></ng-container>
+          </details>
+        }
+        @for (pin of reviewRows; track pin) {
+          <div class="recent-entry" [class.edit-pin]="editing === pin">
+            @if (editing === pin) {
+              @if (compare === 'review' && pin !== saved.entries[0]) {
+                <button type="button" class="prioritize erase" (click)="saved.prioritize(pin); finishName(nickname.value)"
+                  i18n="@@orbit.search.first">Move to top</button>
+              }
+              <input #nickname class="nickname" [value]="pin.note || ''" maxlength="32" autocomplete="off" spellcheck="false"
+                i18n-aria-label="@@wave.search.nickname" aria-label="Local name"
+                (keydown.enter)="$event.preventDefault(); !$any($event).isComposing && finishName(nickname.value)"
+                (keydown.escape)="$event.preventDefault(); $event.stopPropagation(); finishName()">
+              <button type="button" class="erase" (click)="finishName(nickname.value)" i18n="@@wave.search.save">Save</button>
+              <button type="button" class="erase" (click)="finishName()" i18n="@@wave.search.cancel">Cancel</button>
+            } @else {
+            @if (compare === 'review') {
+              <label class="review-box">
+                <input aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                  title="Move with Alt + ↑ / ↓" i18n-title="@@orbit.search.move"
+                  (keydown.alt.arrowup)="movePin($event, pin, -1)" (keydown.alt.arrowdown)="movePin($event, pin, 1)"
+                  class="review-check" type="checkbox" [checked]="!!pin.reviewed" (change)="pin.reviewed = !pin.reviewed"
+                  [attr.aria-label]="(pin.title || pin.label) + ' ' + pin.id">
+              </label>
+            }
+            <button type="button" class="pin-open recent-open" (click)="selected.emit(pin)">
+              <span class="kind">{{pin.label}}</span>
+              <span class="main">
+                <span class="name" *ngIf="pin.note || pin.title" dir="auto">{{pin.note || pin.title}}</span>
+                <span class="identifier secondary" dir="ltr">{{pin.id | shortenString:20}}</span>
+              </span>
+            </button>
+            <button type="button" class="rename forget" (click)="rename(pin)" i18n-aria-label="@@wave.search.nickname" aria-label="Local name">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <path d="M3 13 14 2l4 4L7 17l-5 1zM11 5l4 4"/>
+              </svg>
+            </button>
+            <button type="button" class="unpin forget" (click)="saved.toggle(pin)" aria-label="Unpin"
+              i18n-aria-label="@@wave.search.unpin">×</button>
+            }
+          </div>
+        }
+      </div>
+    }
+    @if (undo && undoNetwork === state.network && undoAt === saved.revision && !saved.entries.length) {
+      <button class="erase undo-pins" type="button" (click)="undo(); undo = undefined" i18n="@@pulse.search.undo">Undo unpin all</button>
+    }
+    @if (!history.paused && history.entries.length) {
+      <div class="recents">
+        <div class="subheading">
+          <span i18n="@@night.search.recent">Recently opened · until refresh</span>
+          <button type="button" class="erase" (click)="history.forget()" i18n="@@night.search.clearAll">Clear all</button>
         </div>
+        @for (entry of history.entries; track entry) {
+          <div class="recent-entry">
+            <button type="button" class="recent-open" (click)="selected.emit(entry)">
+              <span class="kind">{{entry.label}}</span>
+              <span class="main">
+                <span class="name" *ngIf="entry.title">{{entry.title}}</span>
+                <span class="identifier" [class.secondary]="entry.title">{{entry.id | shortenString:22}}</span>
+              </span>
+            </button>
+            <button type="button" class="forget" i18n-aria-label="@@night.search.forget"
+              aria-label="Remove from history" (click)="history.forget(entry)">×</button>
+          </div>
+        }
+      </div>
+    }
+    @if (history.paused && history.entries.length) {
+      <div class="subheading hidden-history">
+        <span i18n="@@polish16.search.hidden">History paused</span>
+        <button type="button" class="erase" (click)="history.forget()"><span i18n="@@polish16.search.privacy">Clear saved history</span></button>
+      </div>
+    }
+    <div class="examples quick-heights">
+      <div class="scopes">
+        <button type="button" title="token:" (click)="example.emit('token:')">CAT20</button>
+        <button type="button" title="cat721:" (click)="example.emit('cat721:')">CAT721</button>
+        <button type="button" title="pool:" (click)="example.emit('pool:')" i18n="@@polish.search.pool">Pool</button>
+        <button type="button" title="block:" (click)="example.emit('block:')" i18n="@@polish.search.block">Block</button>
+        <button type="button" title="tx:" (click)="example.emit('tx:')" i18n="@@polish.search.tx">TX</button>
+        <button type="button" class="help" i18n-aria-label="@@wave.search.guide" aria-label="Search guide"
+          (click)="example.emit('?')">?</button>
+      </div>
+      @if (!state.isAnyTestnet()) {
+        <button type="button" class="tools-start" (click)="example.emit('>>')">
+          <kbd dir="ltr">&gt;&gt;</kbd><span i18n="@@link900.tools">Try OP_CAT tools</span>
+        </button>
+      }
+      <div class="subheading">
+        @if (state.isAnyTestnet()) { <span i18n="@@night.search.try">Try a search</span> }
+        <button type="button" class="privacy" [attr.aria-pressed]="history.paused" (click)="history.paused = !history.paused">
+          @if (history.paused) {
+            <span i18n="@@night.search.resume">Resume history</span>
+          } @else {
+            <span i18n="@@night.search.pause">Pause history</span>
+          }
+        </button>
+      </div>
+      @if (!state.isLiquid()) {
+        <div class="time-actions">
+        <button class="time-entry" type="button" (click)="openTime()">
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 4v6l4 2"/></svg>
+          <span i18n="@@polish16.search.time">Find block by time</span> <b>›</b>
+        </button>
+        @if ((state.blocks$ | async)?.[0]; as current) {
+          <button type="button" class="instant-time" (click)="example.emit(current.timestamp.toString())" [title]="current.timestamp">
+            <span i18n="@@polish16.search.last">Latest block</span> {{current.timestamp * 1000 | date:'HH:mm':'UTC'}} UTC
+          </button>
+        }
+        </div>
+      }
+      @if ((state.blocks$ | async)?.[0]; as block) {
+        <button type="button" class="use-height" (click)="example.emit('tip')">
+          <kbd>tip</kbd><span i18n="@@night.search.latest">Latest block</span><b>#{{block.height}}</b>
+        </button>
+        @if (block.height > 0) {
+          <button type="button" class="use-height" (click)="example.emit('tip-1')">
+            <kbd>tip-1</kbd><span i18n="@@night.search.previous">Previous block</span><b>#{{block.height - 1}}</b>
+          </button>
+        }
+        @if ((state.blocks$ | async)?.length >= 6 && block.height >= 5) {
+          <button type="button" class="recent-range" (click)="example.emit('tip-5..tip')">
+            <kbd>..</kbd><span i18n="@@locate500.six">Last 6 blocks</span><b>#{{block.height-5}}–{{block.height}}</b>
+          </button>
+        }
+        @if (tipCandidate; as height) {
+          <button type="button" class="candidate-now" (click)="example.emit('btc:' + height)">
+            <kbd>btc:</kbd><span i18n="@@locate500.candidate">BTC candidate height</span><b>#{{height}}</b>
+          </button>
+        }
+      } @else {
+        <button type="button" (click)="example.emit('#0')">
+          <kbd>#0</kbd><span i18n="@@night.search.genesis">Genesis block</span>
+        </button>
+      }
+      @if ((state.blocks$ | async)?.length >= 5) {
+        <button type="button" class="batch-try" (click)="example.emit('tip; tip-2; tip-4')">
+          <kbd>;</kbd><span i18n="@@polish27.search.multi">Paste up to 30 rows</span><b i18n="@@pulse.search.sample">Try batch ↗</b>
+        </button>
+      }
+    </div>
+    @if (!saved.entries.length) {
+      <details class="review-file">
+        <summary i18n="@@orbit.search.restore">Open checklist · JSON</summary>
+        <ng-container *ngTemplateOutlet="importFile"></ng-container>
+      </details>
+    }
+  }
+  @if (response.help) {
+    <div class="examples guide">
+      <div class="subheading" i18n="@@wave.search.guide">Search guide</div>
+      <button type="button" (click)="example.emit('>')">
+        <kbd>&gt;</kbd><span i18n="@@wave.search.jump">Go to a page</span>
       </button>
-    </ng-template>
-  </ng-template>
-  <ng-template [ngIf]="results.nodes.length">
-    <div class="card-title" i18n="search.lightning-nodes">Lightning Nodes</div>
-    <ng-template ngFor [ngForOf]="results.nodes" let-node let-i="index">
-      <button (click)="clickItem(results.hashQuickMatch + results.addresses.length + results.pools.length + results.tokens.length + i)" [class.inactive]="node.status === 0" [class.active]="results.hashQuickMatch + results.addresses.length + results.pools.length + results.tokens.length + i === activeIdx" [routerLink]="['/lightning/node' | relativeUrl, node.public_key]" type="button" role="option" class="dropdown-item">
-        <ngb-highlight [result]="node.alias" [term]="results.searchText"></ngb-highlight> &nbsp;<span class="symbol">{{ node.public_key | shortenString : 10 }}</span>
+      @if (!state.isAnyTestnet()) {
+        <button type="button" class="guide-tools" (click)="example.emit('>>')">
+          <kbd dir="ltr">&gt;&gt;</kbd><span i18n="@@link900.paste">Paste a tool link, or try an example</span>
+        </button>
+      }
+      <button type="button" (click)="example.emit('*')">
+        <kbd>*</kbd><span i18n="@@wave.search.onlyPins">Search pins on this network</span>
       </button>
-    </ng-template>
-  </ng-template>
-  <ng-template [ngIf]="results.channels.length">
-    <div class="card-title" i18n="search.lightning-channels">Lightning Channels</div>
-    <ng-template ngFor [ngForOf]="results.channels" let-channel let-i="index">
-      <button (click)="clickItem(results.hashQuickMatch + results.addresses.length + results.pools.length + results.tokens.length + results.nodes.length + i)" [class.inactive]="channel.status === 2" [class.active]="results.hashQuickMatch + results.addresses.length + results.pools.length + results.tokens.length + results.nodes.length + i === activeIdx" type="button" role="option" class="dropdown-item">
-        <ngb-highlight [result]="channel.short_id" [term]="results.searchText"></ngb-highlight> &nbsp;<span class="symbol">{{ channel.id }}</span>
+      <button type="button" (click)="example.emit('cat721:')">
+        <kbd>cat721:</kbd><span i18n="@@wave.search.byID">Collection ID or hash</span>
       </button>
-    </ng-template>
-  </ng-template>
-  <ng-template [ngIf]="results.otherNetworks.length">
-    <div class="card-title danger" i18n="search.other-networks">Other Network Address</div>
-    <ng-template ngFor [ngForOf]="results.otherNetworks" let-otherNetwork let-i="index">
-      <button (click)="clickItem(results.hashQuickMatch + results.addresses.length + results.pools.length + results.tokens.length + results.nodes.length + results.channels.length + i)" [class.active]="(results.hashQuickMatch + results.addresses.length + results.pools.length + results.tokens.length + results.nodes.length + results.channels.length + i) === activeIdx" [class.inactive]="!otherNetwork.isNetworkAvailable" type="button" role="option" class="dropdown-item">
-        <ng-container *ngTemplateOutlet="goTo; context: { $implicit: otherNetwork.address | shortenString : isMobile ? 12 : 20 }"></ng-container>&nbsp;<b>({{ otherNetwork.network.charAt(0).toUpperCase() + otherNetwork.network.slice(1) }})</b>
+      <button type="button" (click)="example.emit('tip-2')">
+        <kbd>tip-2</kbd><span i18n="@@wave.search.behind">Two blocks before the tip</span>
       </button>
-    </ng-template>
-  </ng-template>
-  <ng-template [ngIf]="results.address && results.publicKey">
-    <div class="card-title" i18n="search.bitcoin-address">{{ networkName }} Address</div>
-    <button (click)="clickItem(0)" [class.active]="0 === activeIdx" type="button" role="option" class="dropdown-item">
-      <ng-container *ngTemplateOutlet="goTo; context: { $implicit: results.searchText | shortenString : isMobile ? 17 : 30 }"></ng-container>
+      <button type="button" (click)="example.emit('tip-2..tip')">
+        <kbd>tip-2..tip</kbd><span i18n="@@wave.search.lastThree">Last three blocks</span>
+      </button>
+      <button *ngIf="!state.isAnyTestnet()" type="button" class="job-guide" (click)="example.emit('btc:')">
+        <kbd>btc:</kbd><span i18n="@@pulse.search.recentJobs">BTC candidate heights</span>
+      </button>
+      @if (state.latestBlockHeight >= 0) {
+        <button type="button" class="lookup-guide" (click)="example.emit('fees:' + state.latestBlockHeight + ':high')">
+          <kbd>fees:</kbd><span i18n="@@record700.example">Find fees ≥5 sat in the latest six blocks</span>
+        </button>
+      }
+      <button type="button" class="batch-guide" (click)="example.emit('tip; tip-2; tip-4')">
+        <kbd>;</kbd><span i18n="@@polish27.search.guide">Up to 30 rows · OP_CAT links, heights, addresses or outpoints</span>
+      </button>
+      <div class="subheading"><code>txid:0</code><span i18n="@@wave.search.out">First output</span></div>
+      <div class="subheading"><code>0:txid</code><span i18n="@@wave.search.inp">First input</span></div>
+      <div class="subheading"><code>Ctrl / ⌘ + ↵</code><span i18n="@@wave.search.tab">New tab</span></div>
+      <div class="subheading"><code>↑ ↓ &nbsp; ↵ &nbsp; Esc</code><span i18n="@@wave.search.keys">Move · Open · Close</span></div>
+    </div>
+  }
+  @if (response.jobs?.length) {
+    <div class="examples job-menu">
+      <div class="job-caption" i18n="@@pulse.search.candidate">Recent mining jobs, not BTC confirmations</div>
+      @for (pick of response.jobs; track pick.height) {
+        <button type="button" class="job-pick" (click)="example.emit('btc:' + pick.height)">
+          <kbd>₿ #{{pick.height}}</kbd>
+          <span>{{pick.count}} × OP_CAT</span>
+          <b aria-hidden="true">↗</b>
+        </button>
+      }
+    </div>
+  }
+  @if (expandedHeight && expandedHeight === saved.view.candidate && !empty && saved.blocks.length > 1 &&
+    (response.job?.height === expandedHeight || response.message)) {
+    <button type="button" class="erase return-candidate" (click)="returnToCandidate()">
+      <span i18n="@@orbit.search.back">‹ Pinned blocks</span> · {{compared.length}}
     </button>
-  </ng-template>
-  <ng-template [ngIf]="results.liquidAsset.length">
-    <div class="card-title" i18n="search.liquid-asset">Liquid Asset</div>
-    <button (click)="clickItem(0)" [class.active]="0 === activeIdx" type="button" role="option" class="dropdown-item">
-      <ng-container *ngTemplateOutlet="goTo; context: { $implicit: results.searchText | shortenString : 11 }"></ng-container>&nbsp;<b>({{ results.liquidAsset[1] }})</b>
+  }
+  @if (response.job; as job) {
+    <section class="job-caption">
+      <button class="back-jobs erase" type="button" (click)="example.emit('btc:')" aria-label="BTC candidate heights" i18n-aria-label="@@pulse.search.recentJobs">
+        <b>‹ ₿ #{{job.height}}</b>
+      </button>
+      <span i18n="@@pulse.search.candidate">Recent mining jobs, not BTC confirmations</span>
+      <div class="job-data">
+        <span>{{response.items.length}} × OP_CAT</span>
+        <span>{{(job.count | number) ?? '—'}} <small i18n="@@orbit.sky.ordinary">user txs</small></span>
+        <span class="job-bytes">{{job.bytes | number}} B</span>
+        <span>{{(job.fees | number) ?? '—'}} sat</span>
+      </div>
+      <div class="chart-mode job-mode">
+        <button type="button" class="job-count" [attr.aria-pressed]="!jobFees" (click)="jobFees=false" i18n="@@opcat.userTxs">User txs</button>
+        <button type="button" class="job-fee" [attr.aria-pressed]="jobFees" (click)="jobFees=true" i18n="@@wave.search.fees">Fees (sat)</button>
+        <button type="button" class="job-max" (click)="pickPeak()" i18n="@@pulse.search.peak">Peak ↗</button>
+      </div>
+      <div class="job-meter" [class.fee-meter]="jobFees">
+        @for (item of response.items; track item.id) {
+          <button type="button" [attr.aria-label]="item.title + ' · ' + (jobValue(item) ?? '—') + (jobFees ? ' sat' : ' TXs')"
+            [attr.aria-pressed]="item === jobFocus" (click)="inspected = item">
+            <i [style.height.%]="jobRatio(item)"></i>
+          </button>
+        }
+      </div>
+      @if (jobFocus; as pick) {
+        <div class="job-focus">
+          <a [href]="pick.href" (click)="follow($event, pick)">{{pick.title}} ↗</a>
+          <span>{{(userTxCount(pick.block) | number) ?? '—'}} <span i18n="@@orbit.sky.ordinary">user txs</span></span>
+          <span>{{(blockFees(pick.block) | number) ?? '—'}} sat</span>
+        </div>
+        <div class="job-views">
+          <a class="job-city" [routerLink]="['/' | relativeUrl]" [queryParams]="{at: pick.block.height}"
+            i18n="@@wave.sky.city">Block city</a>
+          <a class="job-compare" [routerLink]="['/' | relativeUrl]" [queryParams]="{at: pick.block.height, compare: pick.block.height}"
+            i18n="@@section.compare">Compare blocks</a>
+        </div>
+      }
+    </section>
+  }
+  @if (response.interval; as span) {
+    <section class="range-totals">
+      <bdi dir="ltr">#{{span.low}}–{{span.high}}</bdi>
+      <span>{{(span.count | number) ?? '—'}} <small i18n="@@orbit.sky.ordinary">user txs</small></span>
+      <span>{{(span.fees | number) ?? '—'}} sat</span>
+      @if (span.high - span.low < 6) {
+        <a class="compare-hit" [routerLink]="['/' | relativeUrl]"
+          [queryParams]="{at: span.high, compare: response.items[active]?.block?.height ?? span.high}"
+          i18n="@@section.compare">Compare blocks</a>
+      }
+    </section>
+  }
+  @if (response.batch; as group) {
+    <section class="batch-head">
+      <div class="batch-info" role="status">
+        <strong><span i18n="@@pulse.search.local">Local links</span> {{total}} / {{group.rows.length}}</strong>
+        @if (state.isAnyTestnet()) {
+          <span class="sheet-net test" i18n="@@opcat.testnet">Testnet</span>
+        } @else {
+          <span class="sheet-net" i18n="@@opcat.mainnet">Mainnet</span>
+        }
+        @if (group.duplicates) { <span>{{group.duplicates}} <span i18n="@@pulse.search.duplicates">duplicates</span></span> }
+        @if (group.skipped) { <span class="sheet-bad"><span i18n="@@pulse.search.skipped">Skipped rows</span> {{group.skipped}}</span> }
+        @if (canUndo) { <button type="button" class="undo-batch" (click)="undoBatch.emit()" i18n="@@polish27.search.undo">Undo change</button> }
+      </div>
+      <details class="sheet" [open]="!!group.skipped">
+        <summary><span i18n="@@polish27.search.audit">Review pasted rows</span></summary>
+        <div class="sheet-actions">
+          @if (group.duplicates) { <button class="unique" type="button" (click)="changeBatch.emit('unique')" i18n="@@polish27.search.unique">Remove duplicates</button> }
+          @if (group.skipped && total) { <button class="valid" type="button" (click)="changeBatch.emit('valid')" i18n="@@polish27.search.valid">Keep recognized rows</button> }
+          @if ((group.duplicates || group.skipped) && total) {
+            <button class="issues" type="button" [attr.aria-pressed]="problemsOnly" (click)="problemsOnly = !problemsOnly" i18n="@@polish27.search.problems">Issues only</button>
+          }
+        </div>
+        <div class="source-list">
+          @for (line of group.rows; track line.index) {
+            @if (!problemsOnly || !line.item || line.duplicateOf) {
+              <div class="sheet-row" [class.unresolved]="!line.item" [attr.data-line]="line.index">
+                <button type="button" class="fix-row" (click)="repair.emit(line.index)">
+                  <bdi>{{line.index}}</bdi>
+                  <span class="sr-only" i18n="@@polish27.search.correct">Edit this row</span>
+                  <span class="raw" dir="ltr">{{line.text}}</span>
+                </button>
+                @if (group.rows.length > 1) {
+                  <button type="button" class="remove-line" (click)="changeBatch.emit(line.index)" [attr.aria-label]="removeLine + ' ' + line.index">×</button>
+                }
+                @if (line.item) {
+                  <button class="locate" type="button" (click)="openRow(line.index)">
+                    @if (line.duplicateOf) { <span class="dupe"><span i18n="@@polish27.search.same">Same as row</span> {{line.duplicateOf}} · </span> }
+                    {{line.item.label}} {{line.item.title}} ↓
+                  </button>
+                } @else {
+                  <div class="clarify">
+                    <span>{{line.issue}}</span>
+                    @for (type of line.choices; track type) {
+                      <button type="button" class="resolve-kind" (click)="specify.emit({row:line.index, type})">{{type}}</button>
+                    }
+                  </div>
+                }
+              </div>
+            }
+          }
+        </div>
+      </details>
+      @if (group.count > groupSize) {
+        <div class="sheet-nav">
+          <button class="sheet-prev" type="button" [disabled]="!group.first" (click)="pageBatch.emit(group.first - groupSize)" i18n="@@polish27.search.prev">Previous</button>
+          <span role="status" dir="ltr">{{group.first + 1}}–{{group.first + response.items.length}} / {{group.count}}</span>
+          <button class="sheet-next" type="button" [disabled]="group.first + response.items.length >= group.count" (click)="pageBatch.emit(group.first + groupSize)" i18n="@@polish27.search.next">Next</button>
+        </div>
+      }
+    </section>
+    <div class="batch-summary">
+      @if (response.items.length) {
+      <button type="button" class="pin-group" [disabled]="!saved.additions(response.items) || saved.entries.length + saved.additions(response.items) > saved.limit"
+        (click)="saved.pinGroup(response.items)">
+        @if (!saved.additions(response.items)) { <span i18n="@@pulse.search.pinned">Pinned</span> }
+        @else if (saved.entries.length + saved.additions(response.items) > saved.limit) {
+          <span i18n="@@pulse.search.remaining">Free slots</span> · {{saved.limit - saved.entries.length}}
+        } @else { <span i18n="@@pulse.search.pinList">Pin visible</span> +{{saved.additions(response.items)}} }
+      </button>
+      <button class="copy-visible" type="button" (click)="copyVisible()">
+        @if (copiedRows === response) { <span role="status" i18n="@@record700.copied">Copied</span> }
+        @else { <span i18n="@@record700.copy">Copy visible IDs</span> }
+      </button>
+      @if (manualRows === response) {
+        <textarea readonly class="pin-text" dir="ltr" rows="3" [value]="saved.publicRows(response.items).join('\n')"
+          (focus)="$any($event.target).select()" (click)="selectForCopy($event)" aria-label="Copy visible IDs" i18n-aria-label="@@record700.copy"></textarea>
+      }
+      @if (!saved.additions(response.items)) {
+        <button type="button" class="jump-pins erase" (click)="showPins()" i18n="@@pulse.search.viewPins">View pins ↗</button>
+      }
+      }
+      @if (canSaveBatch) {
+        <button type="button" class="save-batch" (click)="exportBatch()" i18n="@@polish27.search.save">Save visible · JSON</button>
+      }
+    </div>
+  }
+  @if (response.samples) {
+    <div class="subheading sample-head">
+      <span i18n="@@link900.samples">Mainnet examples</span>
+      <span aria-hidden="true">{{response.items.length > 1 ? '↑ ↓　↵' : '↵'}}</span>
+    </div>
+  } @else if (categories.length > 1) {
+    <div #filters class="filters" (mousedown)="$event.preventDefault()" (keydown)="moveCategory($event)"
+      role="group" aria-label="Filter results by type" i18n-aria-label="@@polish.search.category">
+      <button type="button" [attr.aria-pressed]="!category" (click)="filterBy.emit('')">
+        <span i18n="@@night.search.all">All</span> <b>{{total}}</b>
+      </button>
+      @for (group of categories; track group.label) {
+        <button type="button" [attr.aria-pressed]="category === group.label" (click)="filterBy.emit(group.label)">
+          {{group.label}} <b>{{group.count}}</b>
+        </button>
+      }
+    </div>
+  }
+  @if (response.timestamp != null || response.invalidDate) {
+    <div class="time-summary">
+      @if (response.timestamp != null) {
+        <div><span i18n="@@polish16.search.at">Requested time</span>
+          <time dir="ltr">{{response.timestamp*1000 | date:'yyyy-MM-dd HH:mm:ss':'UTC'}} UTC</time>
+          <time dir="ltr">{{response.timestamp*1000 | date:'yyyy-MM-dd HH:mm:ss Z'}}</time>
+        </div>
+      }
+      <button type="button" class="edit-time" (click)="openTime(response.timestamp)"><span i18n="@@polish16.search.edit">Edit time</span></button>
+    </div>
+  }
+  @if (!choose && response.choose && response.items.length > 1 && !response.batch && !response.interval && !response.job && !response.message && categories.length < 2) {
+    <div class="pick-summary">
+      <span i18n="@@polish16.search.pick">Choose a record</span>
+      <b>{{active < 0 ? '—' : active + 1}} / {{response.items.length}}</b>
+    </div>
+  }
+  <div role="status" aria-live="polite">
+    <div class="notice choose" *ngIf="choose && !response.message" i18n="@@night.search.choose">Select a result to open it.</div>
+    @if (!loading && response.items.length) {
+      <span class="sr-only match-count"><span i18n="@@polish.search.results">Matching records</span> {{response.items.length}}</span>
+    }
+    @if (loading) {
+      <div class="notice">
+        @if (!response.items.length) { <img data-d17="tracking" src="/resources/opcat/mascot/tracking.svg" width="120" height="48" alt=""> }
+        @if (response.waitingOn?.length && response.items.length) {
+          <span class="waiting"><span i18n="@@polish.search.loading">Waiting for</span> · {{response.waitingOn.join(' · ')}}</span>
+        } @else { <span i18n>Searching…</span> }
+      </div>
+    }
+    <div class="notice" *ngIf="response.message">
+      @if (!loading && response.noMatches && !response.items.length) { <img data-d17="empty" src="/resources/opcat/mascot/empty.svg" width="120" height="48" alt=""> }
+      <span>
+        {{ response.message }}
+        @if (response.unavailable?.length) {
+          <small class="failed-source"><span i18n="@@polish.search.failed">Unavailable</span> · {{response.unavailable.join(' · ')}}</small>
+        }
+      </span>
+      @if (response.suggestion; as suggest) {
+        <button type="button" class="try-again" (click)="example.emit(suggest.query)">{{suggest.label}} →</button>
+      }
+      <button *ngIf="response.retry" type="button" class="retry" (click)="retry.emit()" i18n>Retry</button>
+    </div>
+  </div>
+  @if (response.noMatches) {
+    <button type="button" class="empty-help erase" (click)="example.emit('?')">
+      <span i18n="@@wave.search.guide">Search guide</span> →
     </button>
-  </ng-template>
+  }
+  @if (points.size) {
+    <div class="point-tools">
+      <button type="button" class="read-points" [disabled]="fetching" (click)="inspectPoints()">
+        @if (fetching) { <span i18n="@@record700.reading">Checking…</span> }
+        @else if (incomplete) { <span i18n="@@record700.retry">Retry checks</span> }
+        @else if (checkedAt) { <span i18n="@@record700.refresh">Refresh checks</span> }
+        @else { <span i18n="@@record700.read">Check with node</span> · {{points.size}} }
+      </button>
+      @if (checkedAt) {
+        <button class="erase point-download" type="button" (click)="exportPoints()"
+          i18n="@@record700.download">Save checks · JSON</button>
+        <time class="point-time" [title]="checkedAt | date:'medium':'UTC'">
+          <span i18n="@@record700.checked">Read</span> {{checkedAt | date:'HH:mm:ss':'UTC'}} UTC
+        </time>
+      }
+      @if (amounts; as summary) {
+        <span class="point-coverage" role="status">
+          @if (summary.count) { <span i18n="@@record700.loaded">Values</span> {{summary.loaded}} / {{summary.count}} }
+          @else { <span i18n="@@opcat.noPrevout">No previous output</span> }
+        </span>
+        @if (summary.inputs !== undefined) {
+          <span class="in-total"><span i18n="@@record700.inputs">Selected in</span> {{(summary.inputs | number) ?? '—'}} sat</span>
+        }
+        @if (summary.outputs !== undefined) {
+          <span class="out-total"><span i18n="@@record700.outputs">Selected out</span> {{(summary.outputs | number) ?? '—'}} sat</span>
+        }
+      }
+    </div>
+  }
+  <div id="explorer-matches" role="listbox" [attr.aria-busy]="loading" aria-label="Search results" i18n-aria-label>
+    <div class="match" [class.asset-match]="!!item.token" [class.compare-row]="!!(response.interval || response.job)" *ngFor="let item of response.items; let i = index">
+    <a #option [href]="item.href"
+      [id]="'explorer-match-' + i" class="dropdown-item" tabindex="-1"
+      [class.active]="i === active" role="option" [attr.aria-selected]="i === active"
+      [title]="item.id" (mousedown)="$event.preventDefault()" (click)="follow($event, item)">
+      @if (item.sourceRows; as rows) {
+        <span class="source-rows" dir="ltr"><span class="sr-only" i18n="@@record700.lines">Rows</span>{{rows.length > 3 ? rows[0] + ' +' + (rows.length - 1) : rows.join(', ')}}</span>
+      }
+      <app-token-icon *ngIf="item.token as token" [tokenId]="token.tokenId" [symbol]="token.symbol"
+        [name]="token.name" [size]="28"></app-token-icon>
+      <div class="main">
+        <span *ngIf="item.localNote" class="name" dir="auto">{{item.localNote}}</span>
+        @if (item.exampleAction) {
+          <span class="name sample-action">{{item.exampleAction}}</span>
+          <span class="identifier secondary" dir="ltr">{{item.title}}</span>
+        } @else {
+          <span *ngIf="item.title" class="name" dir="auto" [title]="item.title">{{ item.title }}</span>
+          <span class="identifier" [class.full]="item.fullTokenId" [class.hash-view]="response.partialHash" [class.secondary]="item.title"
+            *ngIf="!item.title || item.token || item.id.length >= 40" dir="ltr">
+            @if (response.partialHash) {
+              <span>{{item.id.slice(0,16)}}</span><span>{{item.id.slice(16,32)}}</span><span>{{item.id.slice(32,48)}}</span><span>{{item.id.slice(48)}}</span>
+            } @else if (item.fullTokenId || item.id.length <= 24) {
+              {{ item.id }}
+            } @else {
+              {{ item.id.slice(0, 12) }}…<wbr>{{ item.id.slice(-12) }}
+            }
+          </span>
+        }
+        @if (item.token; as token) {
+          <span class="facts">
+            @if (token.deployHeight >= 0 && token.deployHeight != null && token.deployHeight < 2147483647) {
+              <span><span i18n="@@night.search.deployed">Deployed</span> #{{token.deployHeight}}</span>
+            }
+            @if (token.decimals != null) {
+              <span>{{token.decimals}} <span i18n="@@night.search.decimals">decimals</span></span>
+            }
+          </span>
+        }
+        @if (item.deployment > 0 && item.deployment < 2147483647) {
+          <span class="facts"><span><span i18n="@@night.search.deployed">Deployed</span> #{{item.deployment}}</span></span>
+        }
+        @if (item.status; as status) {
+          <span class="facts">
+            @if (status.confirmed) {
+              <span i18n="@@night.search.confirmed">Confirmed</span>
+              @if (status.block_height != null) { <span>#{{status.block_height}}</span> }
+              @if (item.confirmations) {
+                <span>{{item.confirmations | number}} <span i18n="@@night.search.confs">confirmations</span></span>
+              }
+            } @else {
+              <span i18n="@@night.search.pending">Unconfirmed</span>
+            }
+          </span>
+        }
+        @if (item.block; as block) {
+          <span class="facts">
+            @if (block.extras?.pool?.name) { <span class="result-pool">{{block.extras.pool.name}}</span> }
+            @if (block.timestamp != null) {
+              <time class="block-utc" [attr.datetime]="block.timestamp * 1000 | date:'yyyy-MM-ddTHH:mm:ssZ':'UTC'">{{block.timestamp * 1000 | date:'HH:mm:ss':'UTC'}} UTC</time>
+            }
+            <span class="ordinary-count">{{(userTxCount(block) | number) ?? '—'}}
+              <span i18n="@@orbit.sky.ordinary">user txs</span></span>
+            @if (block.extras?.totalFees != null) { <span>{{(blockFees(block) | number) ?? '—'}} sat</span> }
+          </span>
+        }
+      </div>
+      <span class="kind" [class.sr-only]="!!(response.interval || response.job)">{{ item.label }}</span>
+    </a>
+    @if (response.items.length > 1 && (item.token || item.block || response.samples)) {
+      <button type="button" class="pin-inline" [attr.aria-describedby]="'explorer-match-' + i" (mousedown)="$event.preventDefault()" (click)="saved.toggle(item)"
+        [disabled]="!saved.find(item) && saved.entries.length >= saved.limit" [attr.aria-pressed]="!!saved.find(item)"
+        i18n-aria-label="@@wave.search.pin" aria-label="Pin">
+        <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" stroke="currentColor" stroke-width="1.5"
+          stroke-linejoin="round"><path d="m10 2 2.55 5.15 5.69.83-4.12 4.02.98 5.67L10 15l-5.1 2.67.98-5.67-4.12-4.02 5.69-.83z"/></svg>
+      </button>
+    }
+    @if (!response.samples && item.id.length >= 26) {
+      <button type="button" class="copy-id" [attr.aria-describedby]="'explorer-match-' + i" i18n-aria-label="@@night.search.copy" aria-label="Copy full ID"
+        (mousedown)="$event.preventDefault()" (click)="copy(item)" [class.copied]="copied === item">
+        <svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" viewBox="0 0 20 20" aria-hidden="true">
+          @if (copied === item) {
+            <path d="M3 10l5 5 9-10"/>
+          } @else {
+            <rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M4 13H3V3h10v1"/>
+          }
+        </svg>
+      </button>
+      @if (copied === item) {
+        <span class="sr-only" role="status" i18n="@@polish.search.copiedId">Full ID copied</span>
+      }
+      @if (manual === item) {
+        <label class="manual">
+          <span i18n="@@polish.search.manual">Select to copy</span>
+          <input type="text" dir="ltr" readonly [value]="item.id" (focus)="$any($event.target).select()" (click)="selectForCopy($event)">
+        </label>
+      }
+    }
+    @if (receipts.get(item); as row) {
+      <div class="point-receipt">
+        @if (row.value != null || row.system) {
+          @if (row.system) { <span i18n="@@opcat.systemRecord">System record #0</span> }
+          @if (row.value != null) { <b class="receipt-value">{{row.value | number}} sat</b> }
+          @else { <span i18n="@@opcat.noPrevout">No previous output</span> }
+          @if (row.mismatch) {
+            <span class="pair-conflict missing-point" i18n="@@record700.unverified">Pair not verified · recheck both ends</span>
+          }
+          @if (row.peer != null && response.batch) {
+            <button class="pair-row" type="button" (click)="focusRow.emit(row.peer)"><span i18n="@@record700.pair">Paired with row</span> <bdi>{{row.peer}} ↗</bdi></button>
+          }
+          @if (!row.point.input) {
+            @if (row.spender; as spend) {
+              <a class="spent-by" [routerLink]="['/tx' | relativeUrl, spend.id]" [fragment]="'vin=' + spend.index"
+                [title]="spend.id">
+                @if (spend.height != null) { <span i18n="@@record700.spent">Spent</span> #{{spend.height}} }
+                @else { <span i18n="@@record700.pending">Spend pending</span> }
+                · {{spend.id | shortenString:10}} vin {{spend.index}} ↗
+              </a>
+            } @else if (row.dataOutput) { <span class="data-output">OP_RETURN</span> }
+            @else if (row.open) { <span class="not-spent" i18n="@@record700.open">No spend seen</span> }
+            @else { <span class="spend-unknown" i18n="@@record700.unknown">Spend unknown</span> }
+          }
+          @if (row.source; as from) {
+            <a class="point-origin" [routerLink]="['/tx' | relativeUrl, from.id]" [fragment]="'vout=' + from.index"
+              [title]="from.id"><span i18n="@@record700.source">Source</span> {{from.id | shortenString:10}}:{{from.index}} ↗</a>
+          }
+          @if (row.height != null) {
+            <a class="point-block" [routerLink]="['/block' | relativeUrl, row.height]">#{{row.height}} ↗</a>
+          } @else if (row.pending) { <span i18n="@@night.search.pending">Unconfirmed</span> }
+          @if (row.fee != null) {
+            <span class="point-fee"><span i18n="@@record700.fee">TX fee</span> {{row.fee | number}} sat</span>
+          }
+        } @else { <span class="missing-point" i18n="@@record700.noData">Input or output unavailable</span> }
+      </div>
+    }
+    </div>
+  </div>
+  @if (response.items.length === 1 && response.items[0].id) {
+    @if (candidateForHit; as height) {
+      <button type="button" class="parent-jump" (click)="example.emit('btc:' + height)">
+        <span i18n="@@locate500.candidate">BTC candidate height</span>
+        <bdi dir="ltr">#{{height}} →</bdi>
+      </button>
+    }
+    <div class="record-actions">
+      @if (confirmationHeight !== null) {
+        <a class="compare-hit confirmed-at" [routerLink]="['/block' | relativeUrl, confirmationHeight]"><span i18n>Block</span> #{{confirmationHeight}}</a>
+      }
+      @if (traceTarget; as endpoint) {
+        <a class="compare-hit trace-hit" [routerLink]="['/tx' | relativeUrl, response.items[0].id]"
+          [queryParams]="{showFlow: true, trace: endpoint}" fragment="flow"
+          i18n="@@opcat.traceAction">Trace</a>
+      }
+      @if (comparisonLink; as target) {
+        <a class="compare-hit" [routerLink]="['/' | relativeUrl]" [queryParams]="target"
+          i18n="@@section.compare">Compare blocks</a>
+      }
+      <button type="button" class="pin-record" (click)="saved.toggle(response.items[0])"
+        [disabled]="!saved.find(response.items[0]) && saved.entries.length >= saved.limit"
+        [attr.aria-pressed]="!!saved.find(response.items[0])">
+        @if (saved.find(response.items[0])) {
+          <span i18n="@@wave.search.unpin">Unpin</span>
+        } @else if (saved.entries.length >= saved.limit) {
+          <span i18n="@@wave.search.full">Unpin a record first</span>
+        } @else {
+          <span i18n="@@wave.search.pin">Pin</span>
+        }
+      </button>
+      <button type="button" class="share-record" (click)="share(response.items[0])">
+        @if (shared === response.items[0]) {
+          <span role="status" i18n="@@wave.search.shared">Link copied</span>
+        } @else {
+          <span i18n="@@wave.search.share">Copy link</span>
+        }
+      </button>
+    </div>
+    @if (shareFallback === response.items[0]) {
+      <label class="manual">
+        <span i18n="@@polish.search.manual">Select to copy</span>
+        <input type="text" dir="ltr" readonly [value]="absoluteLink(response.items[0])" (focus)="$any($event.target).select()" (click)="selectForCopy($event)">
+      </label>
+    }
+  }
+  @if (response.items.length === 1 && response.items[0].links?.length) {
+    <div class="associated">
+      @for (link of response.items[0].links; track link) {
+        <button type="button" [title]="link.id" (click)="selected.emit(link)">
+          <span>{{link.label}}</span><code dir="ltr">{{link.id | shortenString:16}}</code>
+          <span aria-hidden="true">→</span>
+        </button>
+      }
+    </div>
+  }
+  }
 </div>
-
-<ng-template #goTo let-x i18n="search.go-to">Go to "{{ x }}"</ng-template>

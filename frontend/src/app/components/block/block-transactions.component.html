@@ -1,23 +1,239 @@
 <div #blockTxTitle id="block-tx-title" class="block-tx-title">
-  <h2 class="text-left">
-    <ng-container *ngTemplateOutlet="txCount === 1 ? transactionsSingular : transactionsPlural; context: {$implicit: txCount | number}"></ng-container>
-    <ng-template #transactionsSingular let-i i18n="shared.transaction-count.singular">{{ i }} transaction</ng-template>
-    <ng-template #transactionsPlural let-i i18n="shared.transaction-count.plural">{{ i }} transactions</ng-template>
-  </h2>
-  <ngb-pagination class="pagination-container float-right" [collectionSize]="txCount" [rotate]="true" [pageSize]="itemsPerPage" [(page)]="page" (pageChange)="pageChange(page, blockTxTitle)" [maxSize]="paginationMaxSize" [boundaryLinks]="true" [ellipses]="false"></ngb-pagination>
+  <div>
+    <h2 class="text-left" tabindex="-1"><span i18n="@@opcat.blockRecords">Block records</span> · {{ (txCount | number) ?? '—' }}</h2>
+    @if (txCount > 0) {
+      <small class="text-muted" i18n="@@opcat.recordsNote">Includes system record #0, excluded from the user transaction count.</small>
+    }
+  </div>
+  <ngb-pagination *ngIf="txCount > itemsPerPage" class="pagination-container float-right" [collectionSize]="txCount" [rotate]="true" [pageSize]="itemsPerPage" [(page)]="page" (pageChange)="pageChange(page, blockTxTitle)" [maxSize]="paginationMaxSize" [boundaryLinks]="true" [ellipses]="false"></ngb-pagination>
 </div>
 <div class="clearfix"></div>
 
-<app-transactions-list *ngIf="transactions$ | async as transactions; else loading" [transactions]="transactions" [paginated]="true" [blockTime]="timestamp"></app-transactions-list>
-
-<ng-template [ngIf]="transactionsError">
-  <br>
-  <app-http-error [error]="transactionsError">
-    <span i18n="error.general-loading-data">Error loading data.</span>
-  </app-http-error>
-  <br>
-  <br>
-</ng-template>
+@if (groups$ | async; as groups) {
+  @if (groups.length) {
+    @if (invalidJoint) {
+      <div #invalidJointNotice class="joint-invalid run-fallback" role="alert">
+        <span i18n="@@jointBlock1000.invalid">Invalid or conflicting transaction pair.</span>
+        <a [routerLink]="['/block' | relativeUrl, blockHash]">#{{height}}</a>
+      </div>
+    }
+    @if (recordCheck === 'incomplete') {
+      <div class="run-fallback" role="status">
+        <span i18n="@@opcat.recordStatusPartial">The summary confirms the order. Some confirmation details are missing.</span>
+        <button type="button" class="retry-order isolate-mode" (click)="retry$.next()" i18n>Retry</button>
+      </div>
+    } @else if (order?.length === txCount && txCount > 1) {
+      <app-block-data [target]="data" [order]="order" [hash]="blockHash" [height]="height"
+        [offset]="(page - 1) * itemsPerPage" [limit]="itemsPerPage" [seed]="groups[0].transactions"></app-block-data>
+      <app-spend-runs (reloadSeed)="retry$.next()" [blockTime]="timestamp" [jointTarget]="join" [spendAt]="spendAt" [order]="order" [blockId]="blockHash" [height]="height"
+        [offset]="(page - 1) * itemsPerPage" [pageSize]="itemsPerPage" [seed]="groups[0].transactions"></app-spend-runs>
+    } @else if (order && (spendAt !== null || data)) {
+      <div #payloadUnavailable class="run-fallback" role="alert">
+        <span i18n="@@runs700.unavailable">Cannot verify positions without a complete block summary.</span>
+        <button class="retry-order isolate-mode" type="button" (click)="retryOrder.emit()" i18n="@@runs700.retryOrder">Retry block summary</button>
+      </div>
+    }
+    @if (labels.state.failed) {
+      <div class="run-fallback label-notice" role="status">
+        <span i18n="@@address.tokenLabelsUnavailable">Some CAT20 token details are unavailable.</span>
+        <button type="button" class="isolate-mode" (click)="labels.retry()" i18n>Retry</button>
+      </div>
+    } @else if (labels.state.pending) {
+      <div class="label-notice text-muted" role="status" i18n="@@address.tokenLabelsPending">Loading CAT20 token details…</div>
+    }
+    <div class="filters" role="group" i18n-aria-label aria-label="Filter transactions on this page">
+      @if (txCount > itemsPerPage) {
+        <span class="record-range" role="status"><ng-container i18n>On this page</ng-container>
+          <span class="sr-only" i18n="@@polish.block.recordRange">Record range</span>
+          <bdi>#{{ firstRecord }}–#{{ lastRecord }}</bdi>
+        </span>
+      }
+      @for (group of groups; track group.label; let i = $index) {
+        <button type="button" [attr.aria-pressed]="i === selectedGroup" (click)="selectedGroup = i; pair = null; inspectNode(null, [])">
+          {{ group.label }} <strong>{{ group.transactions.length }}</strong>
+        </button>
+      }
+      <button type="button" class="compact-toggle" [attr.aria-pressed]="compact" (click)="compact = !compact; focusOpen = false" i18n="@@night.block.compact">Compact view</button>
+    </div>
+    @if (groups[selectedGroup]; as batch) {
+      @if (batch.edges.length) {
+        <details class="weave">
+          <summary>
+            <span i18n="@@pulse.block.weave">Spend map · filtered page</span>
+            · {{ batch.transactions.length }} TX
+          </summary>
+          <div class="arc-key">
+            <span i18n="@@pulse.block.keyContract">Contract outputs</span>
+            <span i18n="@@pulse.block.keyOther">Other outputs</span>
+            <button type="button" class="arc-cost isolate-mode" [attr.aria-pressed]="arcFees" (click)="arcFees = !arcFees">
+              @if (arcFees) { <span i18n="@@pulse.block.byBytes">Show bytes</span> }
+              @else { <span i18n="@@pulse.block.byCost">Show fees</span> }
+            </button>
+            <button type="button" class="arc-export isolate-mode" [disabled]="arcTarget && !adjacent.length" (click)="downloadEdges(batch)">
+              @if (arcTarget) { <span i18n="@@pulse.block.links">Export node · CSV</span> }
+              @else { <span i18n="@@pulse.block.edges">Export links · CSV</span> }
+            </button>
+          </div>
+          <div class="arc-pan">
+            <div class="arc-stage" [style.min-width.px]="batch.transactions.length * 82">
+              <svg class="arcs" aria-hidden="true" [attr.viewBox]="'0 0 ' + (100 * batch.transactions.length) + ' 112'" preserveAspectRatio="none">
+                @for (edge of batch.edges; track $index) {
+                  <path [class.lit]="edge.child === arcTarget || edge.parent === arcTarget" [class.faded]="arcTarget && edge.child !== arcTarget && edge.parent !== arcTarget" [attr.d]="edge.path" [class.contract]="edge.parent.vout[edge.vout].scriptpubkey_type === 'contract'"/>
+                }
+              </svg>
+              <div class="arc-nodes">
+                @for (item of batch.transactions; track item.txid) {
+                  <button type="button" class="arc-node" [title]="item.txid" [attr.aria-pressed]="item === arcTarget"
+                    (click)="inspectNode(item, batch.edges)">{{ item.txid.slice(0, 6) }}
+                    <small>{{ ((arcFees ? userFee(item) : recordBytes(item.size)) | number) ?? '—' }} {{ arcFees ? 'sat' : 'B' }}</small>
+                    <i [style.width.%]="100 * (arcFees ? (userFee(item) ?? 0) / batch.feePeak : (recordBytes(item.size) ?? 0) / batch.largest)"></i>
+                  </button>
+                }
+              </div>
+            </div>
+          </div>
+          @if (arcTarget; as chosen) {
+            <div class="arc-selected">
+              <a [routerLink]="['/tx' | relativeUrl, chosen.txid]">{{ chosen.txid | shortenString : 22 }}</a>
+              <div class="arc-list nearby">
+                <span i18n="@@pulse.block.neighbors">Selected TX and direct neighbors</span>
+                <b class="adj-count">{{ neighborhood.length }} TX</b>
+                <b class="adj-cost">{{ (adjacentFee | number) ?? '—' }} sat</b>
+                <b class="adj-size">{{ (adjacentSize | number) ?? '—' }} B</b>
+              </div>
+              @for (edge of adjacent; track $index) {
+                <div class="arc-list">
+                  <a [routerLink]="['/tx' | relativeUrl, edge.parent.txid]" [queryParams]="{showFlow:true,trace:'vout-' + edge.vout}"
+                    fragment="flow">{{ edge.parent.txid.slice(0,6) }}:{{ edge.vout }}</a>
+                  <strong>{{ edge.parent.vout[edge.vout].value | number }} sat</strong>
+                  <a [routerLink]="['/tx' | relativeUrl, edge.child.txid]" [queryParams]="{showFlow:true,trace:'vin-' + edge.vin}"
+                    fragment="flow">→ {{ edge.child.txid.slice(0,6) }} · vin {{ edge.vin }}</a>
+                </div>
+              } @empty { <span class="no-edge" i18n="@@pulse.block.noEdges">No connected outputs in this selection</span> }
+            </div>
+          }
+        </details>
+      }
+    }
+    @if (groups[selectedGroup].scripts.length) {
+      <details class="script-report">
+        <summary><span i18n="@@night.block.scripts">Contracts in this selection</span> · {{ groups[selectedGroup].scripts.length }}</summary>
+        <div class="script-labels">
+          <span i18n="@@night.block.scriptHash">Script hash</span><span>TX</span><span i18n="@@night.block.refs">UTXO refs</span>
+        </div>
+        @for (entry of groups[selectedGroup].scripts; track entry.hash) {
+          <div class="script-entry">
+            <div class="script-actions">
+              <a [routerLink]="['/contract' | relativeUrl, entry.hash]" [title]="entry.hash">{{ entry.hash | shortenString : 20 }}</a>
+              <a class="trace-script" [routerLink]="['/tx' | relativeUrl, entry.txid]"
+                [queryParams]="{showFlow:true, trace:entry.endpoint}" fragment="flow" i18n="@@wave.block.first">Trace first reference →</a>
+            </div>
+            <span>{{ entry.transactions | number }}</span><span class="reference-count">{{ entry.count | number }}</span>
+          </div>
+        }
+      </details>
+    }
+    @if (groups[selectedGroup].edges.length) {
+      <details class="script-report internal-spends">
+        <summary><span i18n="@@wave.block.internal">Same-block spends in this selection</span> · {{ groups[selectedGroup].edges.length }}</summary>
+        @for (edge of groups[selectedGroup].edges; track $index) {
+          <div class="internal-edge">
+            <a [routerLink]="['/tx' | relativeUrl, edge.parent.txid]" [queryParams]="{showFlow:true, trace:'vout-' + edge.vout}"
+              fragment="flow" [title]="edge.parent.txid">{{ edge.parent.txid | shortenString:14 }}:{{ edge.vout }}</a>
+            <strong>{{ edge.parent.vout[edge.vout].value | number }} sat</strong>
+            <a [routerLink]="['/tx' | relativeUrl, edge.child.txid]" [queryParams]="{showFlow:true, trace:'vin-' + edge.vin}"
+              fragment="flow" [title]="edge.child.txid">{{ edge.child.txid | shortenString:14 }} · vin {{ edge.vin }}</a>
+            <button type="button" class="isolate" [attr.aria-pressed]="pair?.[0] === edge.parent && pair?.[1] === edge.child"
+              (click)="pair = [edge.parent, edge.child]" i18n="@@wave.block.pair">View pair</button>
+          </div>
+        }
+      </details>
+    }
+    @if (pair) {
+      <div class="pair-summary">
+        <span i18n="@@wave.block.pairFee">Combined fees for this pair</span>
+        <strong class="pair-total">{{ (totalUserFees(pair) | number) ?? '—' }} sat</strong>
+        <button type="button" class="clear-pair" (click)="pair = null" i18n="@@wave.block.clearPair">Clear pair</button>
+      </div>
+    }
+    @if (compact) {
+      <div class="box compact-txs">
+        @if (recordCheck === 'verified') {
+          <div class="download-page">
+            <button type="button" class="focus-toggle isolate-mode" [attr.aria-expanded]="focusOpen" (click)="focusOpen = !focusOpen">
+              @if(focusOpen) { <span i18n="@@polish37.block.return">Back to records</span> }
+              @else { <span i18n="@@polish37.block.open">Check by address</span> }
+            </button>
+            @if (!focusOpen) {
+              <button type="button" class="download-records isolate-mode"
+                (click)="downloadRecords(pair || groups[selectedGroup].transactions)">
+                <span i18n="@@polish.block.csv">Export shown rows as CSV</span> ↓
+              </button>
+            }
+          </div>
+        }
+        @if (focusOpen && recordCheck === 'verified') {
+          <app-block-focus [positions]="positions" [rows]="pair || groups[selectedGroup].transactions"
+            [hash]="blockHash" [height]="height"></app-block-focus>
+        } @else {
+          <table #compactTable i18n-aria-label="@@opcat.blockRecords" aria-label="Block records">
+            <thead><tr>
+              <th scope="col" i18n="@@night.block.txid">Transaction ID</th>
+              <th scope="col" i18n="@@night.block.io">In / out</th>
+              <th scope="col" i18n="@@night.block.size">Bytes</th>
+              <th scope="col" i18n="@@night.block.feeSat">Fee (sat)</th>
+            </tr></thead>
+            <tbody>
+              @for (tx of (pair || groups[selectedGroup].transactions); track tx.txid) {
+                <tr [class.visual-hit]="tx.txid === highlightedTx">
+                  <td>
+                    <a [routerLink]="['/tx' | relativeUrl, tx.txid]" [title]="tx.txid" [attr.aria-label]="tx.txid" dir="ltr">{{ tx.txid | shortenString : 12 }}</a>
+                    @if (position(tx) === 0) {
+                      <small class="system-note" i18n="@@opcat.systemRecord">System record #0</small>
+                    } @else {
+                      <small class="record-index"><span class="sr-only" i18n="@@polish.block.records">Record #</span>#{{ position(tx) }}</small>
+                    }
+                  </td>
+                  <td>{{ tx.vin.length }} / {{ tx.vout.length }}</td>
+                  <td>{{ (recordBytes(tx.size) | number) ?? '—' }}</td>
+                  <td>{{ (userFee(tx) | number) ?? '—' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+      </div>
+    } @else {
+      <app-transactions-list [catLabels]="labels.state" [transactions]="pair || groups[selectedGroup].transactions" [paginated]="true" [blockTime]="timestamp"></app-transactions-list>
+    }
+  } @else if (recordCheck === 'conflict') {
+    <div class="box">
+      <div class="run-fallback" role="alert">
+        <span i18n="@@opcat.recordStatusConflict">Some transaction statuses disagree with the block summary or are missing. Only the IDs from the summary are shown.</span>
+        <button type="button" class="retry-order isolate-mode" (click)="retry$.next()" i18n>Retry</button>
+      </div>
+      <ol class="summary-ids" [attr.start]="(page - 1) * itemsPerPage">
+        @for (tx of order.slice((page - 1) * itemsPerPage, page * itemsPerPage); track tx.txid) {
+          <li><a [routerLink]="['/tx' | relativeUrl, tx.txid]" [title]="tx.txid" dir="ltr">{{ tx.txid | shortenString : 22 }}</a>
+            @if (page === 1 && $first) { <small i18n="@@opcat.systemRecord">System record #0</small> }
+          </li>
+        }
+      </ol>
+    </div>
+  } @else {
+    <div class="box" role="alert">
+      @if (recordCheck === 'invalid') {
+        <span i18n="@@opcat.recordMismatch">Couldn’t match this page of transactions to the block.</span>
+      } @else {
+        <span *ngIf="transactionsError; else empty" i18n>Couldn’t load transactions.</span>
+        <ng-template #empty><span i18n>No transactions returned for this page.</span></ng-template>
+      }
+      <button type="button" class="btn btn-sm btn-outline-primary mx-2" (click)="retry$.next()" i18n>Retry</button>
+    </div>
+  }
+} @else {
+  <ng-container *ngTemplateOutlet="loading"></ng-container>
+}
 
 <ng-template #loading>
   <div class="tx-skeleton">
@@ -50,4 +266,4 @@
   </div>
 </ng-template>
 
-<ngb-pagination class="pagination-container float-right" [collectionSize]="txCount" [rotate]="true" [pageSize]="itemsPerPage" [(page)]="page" (pageChange)="pageChange(page, blockTxTitle)" [maxSize]="paginationMaxSize" [boundaryLinks]="true" [ellipses]="false"></ngb-pagination>
+<ngb-pagination *ngIf="txCount > itemsPerPage" class="pagination-container float-right" [collectionSize]="txCount" [rotate]="true" [pageSize]="itemsPerPage" [(page)]="page" (pageChange)="pageChange(page, blockTxTitle)" [maxSize]="paginationMaxSize" [boundaryLinks]="true" [ellipses]="false"></ngb-pagination>

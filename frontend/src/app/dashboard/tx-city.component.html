@@ -1,0 +1,41 @@
+
+<section>
+ <div class="plot">
+  <svg #plot [attr.viewBox]="bounds" dir="ltr">
+   @for (item of lots; track item.txid; let i=$index) {
+    <g class="lot" [class.ref]="start+i===pinned" [class.faint]="needle && !item.txid.toLowerCase().includes(needle)" [class.high]="peak>0 && item[metric]===peak" [class.chosen]="active===start+i" role="button" [attr.tabindex]="active===start+i?0:-1" (keydown)="walk($event,i,plot)" [attr.aria-pressed]="active===start+i" [attr.aria-label]="item.txid" (click)="pick.emit(start+i)" [attr.data-roof]="roof(item)" [attr.data-id]="item.txid" [attr.transform]="at(i)">
+     <title>{{item.txid}}</title>
+     @if(flat) {
+       <rect width="52" height="52" rx="6" fill="#17294b" stroke="currentColor"/>
+       <rect x="2" [attr.y]="50-roof(item)*.45" width="48" [attr.height]="roof(item)*.45" fill="currentColor" opacity=".43"/>
+       <text class="street-no" x="26" y="32" text-anchor="middle" fill="#fff">{{start+i+1}}</text>
+     } @else {
+     <path d="M-49 0L0 -23 49 0V5L0 28 -49 5Z" fill="#0b1730" stroke="#536fa3"/>
+     <path d="M-49 0L0 23 49 0 0 -23Z" fill="#18325a" stroke="#5883be"/>
+     <path d="M-42 0L0 19 42 0 0 -19Z" stroke="currentColor" fill="#0b1c3c" opacity=".65"/>
+     <path fill="#101d44" stroke="currentColor" [attr.d]="'M-30 0v-'+roof(item)+'l30-14 30 14v'+roof(item)+'l-30 14Z'"/>
+     <path fill="currentColor" opacity=".46" [attr.d]="'M-30 0v-'+roof(item)+'l30 14v'+roof(item)+'Z'"/>
+     @for(level of floors; track level) {
+       @if(level < roof(item)-3) {
+        <path [attr.transform]="'translate(0,'+(-level)+')'" d="M-26 -1L-4 9 M5 9L26 -1" stroke="currentColor" stroke-width="3" stroke-dasharray="4 2" />
+       }
+     }
+     <g [attr.transform]="'translate(0,'+(-roof(item))+')'">
+      <path d="M-30 0L0 -14 30 0 0 14Z" fill="currentColor" stroke="#d7faff"/>
+      <path d="M-21 0L0 -10 21 0 0 10Z" fill="#1c3165" stroke="#c3edff"/>
+     </g>
+     }
+    </g>
+   }
+  </svg>
+  <nav class="basis">
+    <button type="button" (click)="measure('vsize')" [attr.aria-pressed]="metric==='vsize'" i18n>Size</button>
+    <button type="button" (click)="measure('fee')" [attr.aria-pressed]="metric==='fee'" i18n>Fee</button>
+    <button type="button" (click)="measure('value')" [attr.aria-pressed]="metric==='value'" i18n>Output</button>
+  </nav>
+  <small><button type="button" class="summit" (click)="summit()"><span i18n="@@pulse.sky.max">Max</span> {{peak|number}} {{metric==='vsize'?'vB':'sat'}} ↗</button></small>
+  <button type="button" class="plan" [attr.aria-pressed]="flat" (click)="flat=!flat">
+    @if(flat) {<span i18n="@@pulse.sky.buildings">3D view</span>} @else {<span i18n="@@pulse.sky.plan">Top view</span>}
+  </button>
+ </div>
+</section>

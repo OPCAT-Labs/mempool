@@ -1,176 +1,118 @@
 <app-indexing-progress></app-indexing-progress>
+<div class="pool-page">
+  <nav class="pool-nav">
+    <a [routerLink]="['/mining' | relativeUrl]"><span aria-hidden="true">←</span> <span i18n="@@pool.overview">Mining overview</span></a>
+    <a [routerLink]="['/graphs/mining/pools' | relativeUrl]" fragment="24h">
+      <span i18n="@@pool.ranking">Pool rankings</span> <span aria-hidden="true">→</span>
+    </a>
+  </nav>
 
-<div class="container-xl" *ngIf="!error; else errorTemplate">
+  <div class="pool-top">
+    @if (summary$ | async; as summary) {
+      <section class="pool-details" [attr.aria-busy]="summary.loading">
+        @if (summary.data; as pool) {
+          <header>
+            @if (!pool.unknown) {
+              <img [src]="pool.logo" alt="" width="40" height="40" (error)="$any($event.target).hidden = true">
+            }
+            <h1>{{pool.name}}</h1>
+          </header>
+          @if (pool.unknown) {
+            <p class="note" i18n="@@pool.unidentified">Blocks that could not be attributed to a known pool are grouped here.</p>
+          }
+          <dl class="pool-stats">
+            <div>
+              <dt i18n="@@pool.rate">Estimated hashrate · 24h</dt>
+              <dd class="power">
+                @if (pool.rate; as rate) { {{rate.value | number:'1.1-2'}} <small>{{rate.unit}}</small> }
+                @else { — }
+              </dd>
+            </div>
+            <div [class.large]="pool.total?.length > 13">
+              <dt i18n="@@pool.total">Total block rewards</dt>
+              <dd class="reward">{{pool.total ?? '—'}} <small>sat</small></dd>
+            </div>
+            @if (auditAvailable && pool.stats.avgBlockHealth != null) {
+              <div><dt i18n="@@pool.health">Average health</dt><dd>{{pool.stats.avgBlockHealth | number:'1.0-2'}}%</dd></div>
+            }
+          </dl>
 
-  <!-- Pool overview -->
-  <div *ngIf="poolStats$ | async as poolStats; else loadingMain">
-    <div style="display:flex" class="mb-3">
-      <img width="50" height="50" src="{{ poolStats['logo'] }}" [alt]="poolStats.pool.name + ' mining pool logo'"
-        onError="this.onerror=null; this.src = '/resources/mining-pools/default.svg'" class="mr-3">
-      <h1 class="m-0 pt-1 pt-md-0">{{ poolStats.pool.name }}</h1>
-    </div>
-
-    <div class="box pool-details">
-      <div class="row">
-
-        <div class="col-lg-6">
-          <table class="table table-borderless table-striped taller" style="table-layout: fixed;">
+          <table class="distribution">
+            <thead>
+              <tr>
+                <th scope="col" i18n="@@pool.period">Period</th>
+                <th scope="col" i18n="@@pool.mined">Blocks mined</th>
+                <th scope="col" i18n="@@pool.share">Block share</th>
+              </tr>
+            </thead>
             <tbody>
-
-              <!-- Regexes desktop -->
-              <tr *ngIf="!isMobile()" class="taller-row">
-                <td class="label" i18n="mining.tags">Tags</td>
-                <td *ngIf="poolStats.pool.regexes.length else nodata" style="vertical-align: middle">
-                  <div class="scrollable">{{ poolStats.pool.regexes }}</div>
-                </td>
-              </tr>
-              <!-- Regexes mobile -->
-              <tr *ngIf="isMobile()">
-                <td colspan=2>
-                  <span class="label" i18n="mining.tags">Tags</span>
-                  <div *ngIf="poolStats.pool.regexes.length else nodatamobile" class="overflow-auto">
-                    {{ poolStats.pool.regexes }}
-                  </div>
-                </td>
-              </tr>
-
-              <!-- Addresses desktop -->
-              <tr *ngIf="!isMobile()" class="taller-row">
-                <td class="label addresses" i18n="mining.addresses">Addresses</td>
-                <td *ngIf="poolStats.pool.addresses.length else nodata" style="padding-top: 25px">
-                  <a  class="addresses-data" [routerLink]="['/address' | relativeUrl, poolStats.pool.addresses[0]]">
-                    {{ poolStats.pool.addresses[0] }}
-                  </a>
-                  <div>
-                    <div #collapse="ngbCollapse" [(ngbCollapse)]="gfg">
-                      <a class="addresses-data" *ngFor="let address of poolStats.pool.addresses | slice: 1"
-                        [routerLink]="['/address' | relativeUrl, address]">{{
-                        address }}<br></a>
-                    </div>
-                    <button *ngIf="poolStats.pool.addresses.length >= 2" type="button"
-                      class="btn btn-sm btn-primary small-button" (click)="collapse.toggle()"
-                      [attr.aria-expanded]="!gfg" aria-controls="collapseExample">
-                      <div *ngIf="gfg"><span i18n="show-all">Show all</span> ({{ poolStats.pool.addresses.length }})
-                      </div>
-                      <span *ngIf="!gfg" i18n="hide">Hide</span>
-                    </button>
-                  </div>
-                </td>
-              </tr>
-              <!-- Addresses mobile -->
-              <tr *ngIf="isMobile()">
-                <td colspan=2>
-                  <span class="label" i18n="mining.addresses">Addresses</span>
-                  <div *ngIf="poolStats.pool.addresses.length else nodatamobile">
-                    <button *ngIf="poolStats.pool.addresses.length >= 2" type="button"
-                      class="btn btn-sm btn-primary float-right small-button mobile" (click)="collapse.toggle()"
-                      [attr.aria-expanded]="!gfg" aria-controls="collapseExample">
-                      <span i18n="show-all">Show all</span> ({{ poolStats.pool.addresses.length }})
-                    </button>
-                    <a class="addresses-data" [routerLink]="['/address' | relativeUrl, poolStats.pool.addresses[0]]">
-                      {{ poolStats.pool.addresses[0] | shortenString: 30 }}
-                    </a>
-                    <div #collapse="ngbCollapse" [(ngbCollapse)]="gfg" style="width: 100%">
-                      <a class="addresses-data" *ngFor="let address of poolStats.pool.addresses | slice: 1"
-                        [routerLink]="['/address' | relativeUrl, address]">{{
-                        address | shortenString: 30 }}<br></a>
-                    </div>
-                  </div>
-                </td>
-              </tr>
+              @for (row of pool.distribution; track row.period) {
+                <tr>
+                  <th scope="row">
+                    @switch (row.period) {
+                      @case ('24h') { <span i18n="@@pool.day">24 hours</span> }
+                      @case ('1w') { <span i18n="@@pool.week">7 days</span> }
+                      @default { <span i18n="@@pool.all">All time</span> }
+                    }
+                  </th>
+                  <td>{{(row.count | number) ?? '—'}}</td>
+                  <td>
+                    @if (row.share !== null) {
+                      <span class="share-value">{{row.share | percent:'1.0-3'}}
+                        <i aria-hidden="true"><i [style.width.%]="100 * row.share"></i></i>
+                      </span>
+                    } @else { — }
+                  </td>
+                </tr>
+              }
             </tbody>
           </table>
-        </div>
+          @if (pool.tags.length || pool.addresses.length) {
+            <details class="attribution">
+              <summary>
+                <span i18n="@@pool.identifiers">Pool identifiers</span>
+                @if (pool.addresses.length) {
+                  · <span i18n="@@pool.addresses">Addresses</span> ({{pool.addresses.length}})
+                }
+              </summary>
+              @if (pool.tags.length) {
+                <ul class="tag-list">
+                  @for (tag of pool.tags; track tag) { <li><bdi>{{tag}}</bdi></li> }
+                </ul>
+              }
+              @if (pool.addresses.length) {
+                @if (!testnet) {
+                  <p class="note" i18n="@@pool.parentAddresses">Bitcoin addresses used to identify this mining pool.</p>
+                }
+                <ul class="address-list">
+                  @for (address of pool.addresses; track address) {
+                    <li><bdi>{{address}}</bdi><app-clipboard [text]="address"></app-clipboard></li>
+                  }
+                </ul>
+              }
+            </details>
+          }
+        } @else {
+          <h1 i18n="@@pool.detail">Mining pool</h1>
+          <ng-container *ngTemplateOutlet="status; context: { $implicit: summary, action: summaryActions }"></ng-container>
+        }
+        @if (oobFees$ | async; as totals) {
+          <div i18n="@@pool.extra">Out-of-band fees · 7 days, 1 month, all time</div>
+          @for (total of totals; track $index) { <span>{{total.cost | number}} sat </span> }
+        }
+      </section>
+    }
 
-        <div class="col-lg-6">
-          <table class="table table-borderless table-striped">
-            <tbody>
-              <!-- Hashrate -->
-              <tr [class.taller-row]="!isMobile()">
-                <td [class.data]="!isMobile()" [attr.colspan]="isMobile() ? 2 : 1">
-                  <table class="table table-xs table-data">
-                    <thead>
-                      <tr>
-                        <th scope="col" class="data-title clip text-center" style="width: 33%" i18n="mining.reward">Reward</th>
-                        <th scope="col" class="data-title clip text-center" style="width: 33%" i18n="mining.hashrate">Hashrate (24h)</th>
-                        <th scope="col" class="data-title clip text-center" style="width: 33%" i18n="latest-blocks.avg_health" *ngIf="auditAvailable">Avg Health</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <td class="text-center"><app-amount [satoshis]="poolStats.totalReward" digitsInfo="1.0-0" [noFiat]="true" [ignoreViewMode]="true"></app-amount></td>
-                      <td class="text-center">{{ poolStats.estimatedHashrate | amountShortener : 1 : 'H/s' }}</td>
-                      <td class="text-center" *ngIf="auditAvailable; else emptyTd"><span class="health-badge badge" [class.badge-success]="poolStats.avgBlockHealth >= 99"
-                          [class.badge-warning]="poolStats.avgBlockHealth >= 75 && poolStats.avgBlockHealth < 99" [class.badge-danger]="poolStats.avgBlockHealth < 75"
-                          *ngIf="poolStats.avgBlockHealth != null; else nullHealth">{{ poolStats.avgBlockHealth }}%</span>
-                          <ng-template #nullHealth>
-                            <span class="health-badge badge badge-secondary" i18n="unknown">Unknown</span>
-                          </ng-template>
-                      </td>
-                    </tbody>
-                  </table>
-                </td>
-              </tr>
-
-              <!-- Mined blocks -->
-              <tr [class.taller-row]="!isMobile()">
-                <td [class.data]="!isMobile()" [attr.colspan]="isMobile() ? 2 : 1">
-                  <table class="table table-xs table-data">
-                    <thead>
-                      <tr>
-                        <th scope="col" class="data-title text-center" style="width: 33%" i18n="24h">Blocks (24h)</th>
-                        <th scope="col" class="data-title text-center" style="width: 33%" i18n="1w">1w</th>
-                        <th scope="col" class="data-title text-center" style="width: 33%" i18n="all">All</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <td class="text-center">{{ formatNumber(poolStats.blockCount['24h'], this.locale, '1.0-0') }} ({{ formatNumber(100 *
-                        poolStats.blockShare['24h'], this.locale, '1.0-0') }}%)</td>
-                      <td class="text-center">{{ formatNumber(poolStats.blockCount['1w'], this.locale, '1.0-0') }} ({{ formatNumber(100 *
-                        poolStats.blockShare['1w'], this.locale, '1.0-0') }}%)</td>
-                      <td class="text-center">{{ formatNumber(poolStats.blockCount['all'], this.locale, '1.0-0') }} ({{ formatNumber(100 *
-                        poolStats.blockShare['all'], this.locale, '1.0-0') }}%)</td>
-                    </tbody>
-                  </table>
-                </td>
-              </tr>
-
-              <!-- Bid Boost -->
-              <tr [class.taller-row]="!isMobile()" *ngIf="(oobFees$ | async) as oob;">
-                <td [class.data]="!isMobile()" [attr.colspan]="isMobile() ? 2 : 1">
-                  <table class="table table-xs table-data">
-                    <thead>
-                      <tr>
-                        <th scope="col" class="data-title clip text-center" style="width: 33%" i18n="1w">Out-of-band Fees (1w)</th>
-                        <th scope="col" class="data-title clip text-center" style="width: 33%" i18n="1m">1m</th>
-                        <th scope="col" class="data-title clip text-center" style="width: 33%" i18n="all">All</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <td *ngFor="let total of oob" class="text-center clip"><app-amount [satoshis]="total.cost" [digitsInfo]="isMobile() ? '1.2-4' : '1.8-8'" [ignoreViewMode]="true"></app-amount></td>
-                    </tbody>
-                  </table>
-                </td>
-              </tr>
-
-            </tbody>
-          </table>
-        </div>
-
-      </div>
-    </div>
-  </div>
-
-  <ng-template #nodata>
-    <td class="taller-row" style="vertical-align: middle">~</td>
-  </ng-template>
-  <ng-template #nodatamobile>
-    <div>~</div>
-  </ng-template>
-
-  <!-- Hashrate chart -->
-  <div class="chart" *browserOnly echarts [initOpts]="chartInitOptions" [options]="chartOptions"></div>
-  <div class="text-center loadingGraphs" *ngIf="!stateService.isBrowser || isLoading">
-    <div class="spinner-border text-light"></div>
+    @if (history$ | async; as history) {
+      <section class="pool-history" [attr.aria-busy]="history.loading">
+        <h2 i18n="@@pool.trends">Hashrate and block share</h2>
+        @if (history.data; as chart) {
+          <div class="chart" dir="ltr" *browserOnly echarts [initOpts]="chartInitOptions" [options]="chart"></div>
+        } @else {
+          <ng-container *ngTemplateOutlet="status; context: { $implicit: history, action: chartActions }"></ng-container>
+        }
+      </section>
+    }
   </div>
 
   <!-- Stratum Job -->
@@ -295,298 +237,181 @@
     </div>
   </ng-container>
 
-  <!-- Blocks list -->
-  <h2 i18n="master-page.blocks">Blocks</h2>
-  <table class="table table-borderless" [alwaysCallback]="true" infiniteScroll [infiniteScrollDistance]="1.5"
-    [infiniteScrollUpDistance]="1.5" [infiniteScrollThrottle]="50" (scrolled)="loadMore()">
-    <ng-container *ngIf="blocks$ | async as blocks; else skeleton">
-      <thead *ngIf="blocks.length > 0">
-        <th class="height" i18n="latest-blocks.height">Height</th>
-        <th class="timestamp" i18n="latest-blocks.timestamp">Timestamp</th>
-        <th class="mined" i18n="latest-blocks.mined">Mined</th>
-        <th class="coinbase text-left" i18n="latest-blocks.coinbasetag">Coinbase tag</th>
-        <th *ngIf="auditAvailable" class="health text-right" i18n="latest-blocks.health">Health</th>
-        <th class="reward text-right" i18n="latest-blocks.reward">Reward</th>
-        <th *ngIf="!auditAvailable" class="fees text-right" i18n="latest-blocks.fees">Fees</th>
-        <th class="txs text-right" i18n="dashboard.txs">TXs</th>
-        <th class="size" i18n="latest-blocks.size">Size</th>
-      </thead>
-      <tbody [style]="isLoading ? 'opacity: 0.75' : ''">
-        <tr *ngFor="let block of blocks; let i= index; trackBy: trackByBlock">
-          <td class="height">
-            <a [routerLink]="['/block' | relativeUrl, block.id]">{{ block.height }}</a>
-          </td>
-          <td class="timestamp">
-            <app-timestamp [customFormat]="'yyyy-MM-dd HH:mm:ss'" [unixTime]="block.timestamp" [hideTimeSince]="true"></app-timestamp>
-          </td>
-          <td class="mined">
-            <app-time kind="since" [time]="block.timestamp" [fastRender]="true" [showTooltip]="true"></app-time>
-          </td>
-          <td class="coinbase">
-            <span class="badge badge-secondary scriptmessage longer">
-              {{ block.extras.coinbaseRaw | hex2ascii }}
-            </span>
-          </td>
-          <td *ngIf="auditAvailable" class="health text-right">
-            <a
-              class="health-badge badge"
-              [class.badge-success]="block.extras.matchRate >= 99"
-              [class.badge-warning]="block.extras.matchRate >= 75 && block.extras.matchRate < 99"
-              [class.badge-danger]="block.extras.matchRate < 75"
-              [routerLink]="block.extras.matchRate != null ? ['/block/' | relativeUrl, block.id] : null"
-              [state]="{ data: { block: block } }"
-              *ngIf="block.extras.matchRate != null; else nullHealth"
-            >{{ block.extras.matchRate }}%</a>
-            <ng-template #nullHealth>
-              <span class="health-badge badge badge-secondary" i18n="unknown">Unknown</span>
-            </ng-template>
-          </td>
-          <td class="reward text-right">
-            <app-amount [satoshis]="block.extras.reward" digitsInfo="1.2-2" [noFiat]="true" [ignoreViewMode]="true"></app-amount>
-          </td>
-          <td *ngIf="!auditAvailable" class="fees text-right">
-            <app-amount [satoshis]="block.extras.totalFees" digitsInfo="1.2-2" [noFiat]="true" [ignoreViewMode]="true"></app-amount>
-          </td>
-          <td class="txs text-right">
-            {{ block.tx_count | number }}
-          </td>
-          <td class="size">
-            <div class="progress">
-              <div class="progress-bar progress-mempool" role="progressbar"
-                [ngStyle]="{'width': (block.size / stateService.env.BLOCK_WEIGHT_UNITS)*100 + '%' }"></div>
-              <div class="progress-text" [innerHTML]="block.size | bytes: 2"></div>
+
+  @if (blocks$ | async; as page) {
+    <section class="pool-blocks" [attr.aria-busy]="page.loading">
+      <header>
+        <h2 i18n="@@pool.blocks">Mined blocks</h2>
+        @if (!testnet) {
+          <span class="note" i18n="@@pool.parentHint">BTC candidate heights do not indicate Bitcoin confirmations.</span>
+        }
+      </header>
+      @if (page.data; as data) {
+        @if (data.rows.length) {
+          @if (filtered(data.rows, activity, query); as view) {
+          <div class="block-tools">
+            <div class="activity" role="group" aria-label="Filter loaded blocks" i18n-aria-label="@@polish15.mining.filter">
+              <button type="button" [attr.aria-pressed]="activity === 'all'" (click)="activity = 'all'" i18n="@@polish15.mining.all">All</button>
+              <button type="button" [attr.aria-pressed]="activity === 'active'" (click)="activity = 'active'" i18n="@@polish15.mining.active">With user txs</button>
+              <button type="button" [attr.aria-pressed]="activity === 'empty'" (click)="activity = 'empty'" i18n="@@polish15.mining.empty">Empty</button>
+              @if (view.missing) {
+                <button type="button" [attr.aria-pressed]="activity === 'missing'" (click)="activity = 'missing'"><span i18n="@@polish37.pool.missing">Missing txs or fees</span></button>
+              }
             </div>
-          </td>
-        </tr>
-      </tbody>
-    </ng-container>
-
-    <ng-template #skeleton>
-      <thead>
-        <th class="height" i18n="latest-blocks.height">Height</th>
-        <th class="timestamp" i18n="latest-blocks.timestamp">Timestamp</th>
-        <th class="mined" i18n="latest-blocks.mined">Mined</th>
-        <th class="coinbase text-left" i18n="latest-blocks.coinbasetag">Coinbase tag</th>
-        <th class="reward text-right" i18n="latest-blocks.reward">Reward</th>
-        <th class="fees text-right" i18n="latest-blocks.fees">Fees</th>
-        <th class="txs text-right" i18n="dashboard.txs">TXs</th>
-        <th class="size" i18n="latest-blocks.size">Size</th>
-      </thead>
-      <tbody>
-        <tr *ngFor="let item of [1,2,3,4,5]">
-          <td class="height">
-            <span class="skeleton-loader"></span>
-          </td>
-          <td class="timestamp">
-            <span class="skeleton-loader"></span>
-          </td>
-          <td class="mined">
-            <span class="skeleton-loader"></span>
-          </td>
-          <td class="coinbase">
-            <span class="skeleton-loader"></span>
-          </td>
-          <td class="reward text-right">
-            <span class="skeleton-loader"></span>
-          </td>
-          <td class="fees text-right">
-            <span class="skeleton-loader"></span>
-          </td>
-          <td class="txs text-right">
-            <span class="skeleton-loader"></span>
-          </td>
-          <td class="size text-right">
-            <span class="skeleton-loader"></span>
-          </td>
-        </tr>
-      </tbody>
-    </ng-template>
-  </table>
-
+            <input #find type="search" maxlength="100" [value]="query" (input)="query = find.value" (keydown.escape)="query = ''"
+              aria-label="Search loaded blocks by height or hash" i18n-aria-label="@@polish15.mining.find"
+              placeholder="Height, range or hash" i18n-placeholder="@@polish37.pool.find" autocapitalize="off" spellcheck="false" autocomplete="off">
+            <button type="button" class="download-rows" (click)="exportRows(view.sorted)" [disabled]="!view.rows.length"
+              aria-label="Download matching blocks as JSON" i18n-aria-label="@@polish15.mining.download">JSON ↓</button>
+              <button type="button" class="review-toggle" [attr.aria-expanded]="review" (click)="toggle(view.sorted)"
+                [disabled]="!review && !view.rows.length"><span i18n="@@polish37.pool.inspect">Compare blocks</span> <span aria-hidden="true">{{review ? '⌃' : '⌄'}}</span></button>
+              <button type="button" class="download-csv" [disabled]="!view.rows.length" (click)="exportRows(view.sorted, true)"
+                aria-label="Download matching blocks as CSV" i18n-aria-label="@@polish37.pool.csv">CSV ↓</button>
+          </div>
+          <div class="matched" role="status">
+            <span><span i18n="@@polish15.mining.shown">Shown / loaded</span> <b>{{view.rows.length | number}} / {{data.rows.length | number}}</b></span>
+            @if (view.rows.length) {
+              <span><span i18n="@@pool.users">User txs</span> <b>{{(view.transactions | number) ?? '—'}}</b></span>
+              <span><span i18n="@@polish15.mining.sum">Fees</span> <b>{{view.fees === null ? '—' : integers.format(view.fees)}} sat</b></span>
+              @if (activity !== 'all' || query || order !== 'height' || asc) {
+                <button type="button" class="reset-view" (click)="resetFilter()"><span i18n="@@polish37.pool.reset">Reset</span></button>
+              }
+            } @else {
+              <button class="clear-filter" type="button" (click)="resetFilter()" i18n="@@polish15.mining.reset">No matches · Reset filters</button>
+            }
+          </div>
+          @if (review) {
+            <div class="review">
+              @if (view.rows.length) {
+              <div class="coverage">
+                <span><span i18n="@@polish37.pool.empty">Known empty blocks</span> <b>{{view.missingTxs === view.rows.length ? '—' : (view.empty | number)}}</b></span>
+                <span><span i18n="@@polish37.pool.txs">Known user txs</span> <b>{{view.missingTxs === view.rows.length ? '—' : integers.format(view.knownTxs)}}</b>
+                  · {{view.rows.length - view.missingTxs}}/{{view.rows.length}}</span>
+                <span><span i18n="@@polish37.pool.fees">Known fees</span> <b>{{view.missingFees === view.rows.length ? '—' : integers.format(view.knownFees)}} sat</b>
+                  · {{view.rows.length - view.missingFees}}/{{view.rows.length}}</span>
+                <span><span i18n="@@polish37.pool.size">Known size</span> <b>{{view.missingBytes === view.rows.length ? '—' : integers.format(view.bytes)}} B</b>
+                  · {{view.rows.length - view.missingBytes}}/{{view.rows.length}}</span>
+              </div>
+              }
+              <p><span i18n="@@polish37.pool.scope">Coverage = blocks with data / matches. Try a height range, e.g. #100–#150.</span></p>
+              @if (baseline && other) {
+                <div class="pair-matrix" aria-live="polite">
+                  <b></b>
+                  <a class="base" [routerLink]="['/block' | relativeUrl, baseline.id]"><span i18n="@@polish37.pool.base">Base</span> <bdi>#{{baseline.height}}</bdi></a>
+                  <a class="other" [routerLink]="['/block' | relativeUrl, other.id]"><span i18n="@@polish37.pool.other">Compare</span> <bdi>#{{other.height}}</bdi></a>
+                  <b>UTC</b>
+                  <span dir="ltr">{{(baseline.time | date:'yyyy-MM-dd HH:mm:ss':'UTC') ?? '—'}}</span>
+                  <span dir="ltr">{{(other.time | date:'yyyy-MM-dd HH:mm:ss':'UTC') ?? '—'}}</span>
+                  <b i18n="@@pool.users">User txs</b>
+                  <span>{{(baseline.transactions | number) ?? '—'}}</span>
+                  <span>{{(other.transactions | number) ?? '—'}}</span>
+                  <b i18n="@@pool.fees">Fees (sat)</b>
+                  <span>{{baseline.fees ?? '—'}}</span><span>{{other.fees ?? '—'}}</span>
+                  <b><span i18n="@@polish37.pool.bytes">Size (B)</span></b>
+                  <span>{{(baseline.bytes | number) ?? '—'}}</span>
+                  <span>{{(other.bytes | number) ?? '—'}}</span>
+                </div>
+                <div class="differences" aria-live="polite">
+                  <span i18n="@@polish37.pool.changes">Change from base</span>
+                  <bdi>{{baseline.time === null || other.time === null ? '—' : signed.format((other.time-baseline.time)/1000)}} s</bdi>
+                  <bdi>{{format(delta(baseline.transactions,other.transactions))}} <span i18n="@@polish37.pool.txUnit">txs</span></bdi>
+                  <bdi>{{format(delta(baseline.feeSat,other.feeSat))}} sat</bdi>
+                  <bdi>{{format(delta(baseline.bytes,other.bytes))}} B</bdi>
+                </div>
+                <div class="pair-actions">
+                  <button type="button" class="swap" (click)="swap()">⇄ <span i18n="@@polish37.pool.swap">Swap</span></button>
+                  @if (view.rows.length > 2) {
+                    <button type="button" class="prior" (click)="step(view.sorted,-1)">‹ <span i18n="@@polish37.pool.prior">Previous</span></button>
+                    <button type="button" class="next" (click)="step(view.sorted,1)"><span i18n="@@polish37.pool.next">Next</span> ›</button>
+                  }
+                </div>
+                <p><span i18n="@@polish37.pool.hint">Select a height below to compare it. Open either block above.</span></p>
+              } @else {
+                <p><span i18n="@@polish37.pool.two">Match at least two blocks to compare.</span></p>
+              }
+            </div>
+          }
+          <table infiniteScroll [infiniteScrollDisabled]="!!query.trim() || activity !== 'all' || page.loading || page.failed || !data.more"
+            [infiniteScrollDistance]="0.5" [infiniteScrollThrottle]="150" (scrolled)="blockActions.next('more')">
+            <thead>
+              <tr>
+                <th class="height" scope="col" [attr.aria-sort]="direction('height')">
+                  <button type="button" (click)="sort('height')"><span i18n="@@pool.height">Height</span></button>
+                </th>
+                <th class="time" scope="col" i18n="@@pool.timestamp">Time (UTC)</th>
+                @if (!testnet) { <th class="parent" scope="col" i18n="@@pool.parent">BTC candidate height</th> }
+                <th class="txs" scope="col" [attr.aria-sort]="direction('transactions')">
+                  <button type="button" (click)="sort('transactions')"><span i18n="@@pool.users">User txs</span></button>
+                </th>
+                <th class="fees" scope="col" [attr.aria-sort]="direction('feeSat')">
+                  <button type="button" (click)="sort('feeSat')"><span i18n="@@pool.fees">Fees (sat)</span></button>
+                </th>
+                <th class="size" scope="col" [attr.aria-sort]="direction('bytes')">
+                  <button type="button" (click)="sort('bytes')"><span i18n="@@pool.size">Size</span></button>
+                </th>
+                @if (auditAvailable) { <th class="health" scope="col" i18n="@@pool.audit">Health</th> }
+              </tr>
+            </thead>
+            <tbody>
+              @for (block of view.sorted; track block.id) {
+                <tr [class.base]="review && baseline === block" [class.other]="review && other === block">
+                  <td class="height">
+                    @if (review && other) {
+                      <button type="button" class="pick-block" [disabled]="baseline === block" [attr.aria-pressed]="other === block" (click)="other = block">#{{block.height}}</button>
+                    } @else {
+                      <a [routerLink]="['/block' | relativeUrl, block.id]">#{{block.height}}</a>
+                    }
+                    @if (block.time !== null) {
+                      <time class="compact-time" [attr.datetime]="block.time | date:&quot;yyyy-MM-dd'T'HH:mm:ss'Z'&quot;:'UTC'">{{block.time | date:'MM-dd HH:mm':'UTC'}} UTC</time>
+                    }
+                  </td>
+                  <td class="time">
+                    @if (block.time !== null) { {{block.time | date:'yyyy-MM-dd HH:mm:ss':'UTC'}} }
+                    @else { — }
+                  </td>
+                  @if (!testnet) {
+                    <td class="parent">
+                      @if (block.candidate !== null) { <a [routerLink]="['/block' | relativeUrl, block.id]" [queryParams]="{showDetails:true}" fragment="details">#{{block.candidate}}</a> }
+                      @else { — }
+                    </td>
+                  }
+                  <td class="txs">{{(block.transactions | number) ?? '—'}}</td>
+                  <td class="fees">{{block.fees ?? '—'}}</td>
+                  <td class="size">{{(block.bytes | bytes:1:'B':undefined:true) ?? '—'}}</td>
+                  @if (auditAvailable) {
+                    <td class="health">@if (block.health !== null) { {{block.health | number:'1.0-2'}}% } @else { — }</td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+          }
+          @if (page.failed) {
+            <p class="cursor" role="status"><span i18n="@@polish15.mining.interrupted">Could not load blocks before</span> #{{data.rows[data.rows.length - 1].height}}</p>
+          } @else if (!data.more) {
+            <p class="cursor" i18n="@@polish15.mining.end">No earlier blocks returned.</p>
+          }
+          @if (data.more && !page.failed && !page.loading) {
+            <button class="more" type="button" (click)="blockActions.next('more')" i18n="@@pool.more">Load earlier blocks</button>
+          }
+        } @else {
+          <p class="empty" i18n="@@pool.empty">No blocks found for this pool.</p>
+        }
+      }
+      @if (page.failed || page.loading) {
+        <ng-container *ngTemplateOutlet="status; context: { $implicit: page, action: blockActions }"></ng-container>
+      }
+    </section>
+  }
 </div>
 
-<!-- Main table skeleton -->
-<ng-template #loadingMain>
-  <div>
-    <div class="mb-3" style="display:flex; position: relative">
-      <div class="skeleton-loader mr-3" style="width: 50px; height: 50px"></div>
-      <h1 class="m-0 pt-1 pt-md-0">
-        <div class="skeleton-loader" style="position: absolute; top: 32%; width: 150px; height: 20px"></div>
-      </h1>
-    </div>
-
-    <div class="box">
-      <div class="row">
-
-        <div class="col-lg-6">
-          <table class="table table-borderless table-striped taller" style="table-layout: fixed;">
-            <tbody>
-
-              <!-- Regexes desktop -->
-              <tr *ngIf="!isMobile()" class="taller-row">
-                <td class="label" i18n="mining.tags">Tags</td>
-                <td style="vertical-align: middle">
-                  <div class="skeleton-loader"></div>
-                </td>
-              </tr>
-              <!-- Regexes mobile -->
-              <tr *ngIf="isMobile()">
-                <td colspan=2>
-                  <span class="label" i18n="mining.tags">Tags</span>
-                  <div class="overflow-auto">
-                    <div class="skeleton-loader"></div>
-                  </div>
-                </td>
-              </tr>
-
-              <!-- Addresses desktop -->
-              <tr *ngIf="!isMobile()" class="taller-row">
-                <td class="label" i18n="mining.addresses">Addresses</td>
-                <td style="vertical-align: middle;">
-                  <div class="skeleton-loader"></div>
-                  <div #collapse="ngbCollapse" [(ngbCollapse)]="gfg">
-                    <div class="skeleton-loader"></div>
-                  </div>
-                </td>
-              </tr>
-              <!-- Addresses mobile -->
-              <tr *ngIf="isMobile()">
-                <td colspan=2>
-                  <span class="label" i18n="mining.addresses">Addresses</span>
-                  <div>
-                    <div class="skeleton-loader"></div>
-                    <div #collapse="ngbCollapse" [(ngbCollapse)]="gfg" style="width: 100%">
-                      <div class="skeleton-loader"></div>
-                    </div>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="col-lg-6">
-          <table class="table table-borderless table-striped">
-            <tbody>
-
-              <!-- Hashrate desktop -->
-              <tr *ngIf="!isMobile()" class="taller-row">
-                <td class="data">
-                  <table class="table table-xs table-data text-center">
-                    <thead>
-                      <tr>
-                        <th scope="col" class="data-title clip text-center" style="width: 33%" i18n="mining.total-reward">Reward</th>
-                        <th scope="col" class="data-title clip text-center" style="width: 33%" i18n="mining.estimated">Hashrate (24h)</th>
-                        <th scope="col" class="data-title clip text-center" style="width: 33%" i18n="mining.luck" *ngIf="auditAvailable">Avg Health</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <td class="text-center">
-                        <div class="skeleton-loader data"></div>
-                      </td>
-                      <td class="text-center">
-                        <div class="skeleton-loader data"></div>
-                      </td>
-                      <td class="text-center" *ngIf="auditAvailable">
-                        <div class="skeleton-loader data"></div>
-                      </td>
-                    </tbody>
-                  </table>
-                </td>
-              </tr>
-              <!-- Hashrate mobile -->
-              <tr *ngIf="isMobile()">
-                <td colspan="2">
-                  <table class="table table-xs table-data text-center">
-                    <thead>
-                      <tr>
-                        <th scope="col" class="data-title clip text-center" style="width: 33%" i18n="mining.total-reward">Reward</th>
-                        <th scope="col" class="data-title clip text-center" style="width: 33%" i18n="mining.estimated">Hashrate (24h)</th>
-                        <th scope="col" class="data-title clip text-center" style="width: 33%" i18n="mining.luck" *ngIf="auditAvailable">Avg Health</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <td class="text-center">
-                        <div class="skeleton-loader data"></div>
-                      </td>
-                      <td class="text-center">
-                        <div class="skeleton-loader data"></div>
-                      </td>
-                      <td class="text-center" *ngIf="auditAvailable">
-                        <div class="skeleton-loader data"></div>
-                      </td>
-                    </tbody>
-                  </table>
-                </td>
-              </tr>
-
-              <!-- Mined blocks desktop -->
-              <tr *ngIf="!isMobile()" class="taller-row">
-                <td class="data">
-                  <table class="table table-xs table-data text-center">
-                    <thead>
-                      <tr>
-                        <th scope="col" class="data-title text-center" style="width: 33%" i18n="24h">Blocks (24h)</th>
-                        <th scope="col" class="data-title text-center" style="width: 33%" i18n="1w">1w</th>
-                        <th scope="col" class="data-title text-center" style="width: 33%" i18n="all">All</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <td class="text-center">
-                        <div class="skeleton-loader data"></div>
-                      </td>
-                      <td class="text-center">
-                        <div class="skeleton-loader data"></div>
-                      </td>
-                      <td class="text-center">
-                        <div class="skeleton-loader data"></div>
-                      </td>
-                    </tbody>
-                  </table>
-                </td>
-              </tr>
-              <!-- Mined blocks mobile -->
-              <tr *ngIf="isMobile()">
-                <td colspan=2>
-                  <table class="table table-xs table-data text-center">
-                    <thead>
-                      <tr>
-                        <th scope="col" class="data-title text-center" style="width: 33%" i18n="24h">Blocks (24h)</th>
-                        <th scope="col" class="data-title text-center" style="width: 33%" i18n="1w">1w</th>
-                        <th scope="col" class="data-title text-center" style="width: 33%" i18n="all">All</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <td class="text-center">
-                        <div class="skeleton-loader data"></div>
-                      </td>
-                      <td class="text-center">
-                        <div class="skeleton-loader data"></div>
-                      </td>
-                      <td class="text-center">
-                        <div class="skeleton-loader data"></div>
-                      </td>
-                    </tbody>
-                  </table>
-                </td>
-              </tr>
-
-            </tbody>
-          </table>
-        </div>
-
-      </div>
-    </div>
+<ng-template #status let-state let-action="action">
+  <div class="section-status" role="status">
+    @if (state.loading) {
+      <span i18n="@@pool.loading">Loading mining data…</span>
+    } @else {
+      <span i18n="@@pool.unavailable">Data unavailable.</span>
+      <button type="button" (click)="action.next('retry')" i18n>Retry</button>
+    }
   </div>
-</ng-template>
-
-<ng-template #emptyTd>
-  <td class="text-center"></td>
-</ng-template>
-
-<ng-template #errorTemplate>
-  <br>
-  <app-http-error [error]="error">
-    <span i18n="pool.error.loading-pool-data">Error loading pool data.</span>
-  </app-http-error>
 </ng-template>

@@ -3,6 +3,7 @@ import { HttpInterceptor, HttpEvent, HttpRequest, HttpHandler, HttpResponse, Htt
 import { Observable, of } from 'rxjs';
 import { catchError, tap } from 'rxjs/operators';
 
+import { StateService } from '@app/services/state.service';
 import { isPlatformBrowser } from '@angular/common';
 
 @Injectable()
@@ -11,10 +12,16 @@ export class HttpCacheInterceptor implements HttpInterceptor {
 
   constructor(
     private transferState: TransferState,
+    private state: StateService,
     @Inject(PLATFORM_ID) private platformId: any,
   ) { }
 
   intercept(request: HttpRequest<any>, next: HttpHandler): Observable<HttpEvent<any>> {
+    // Includes tracker calls and bulk reads. Leave third-party URLs and
+    // already network-qualified API links untouched.
+    if (this.state.networkPrefix && request.url.startsWith('/api/')) {
+      request = request.clone({ url: this.state.networkPrefix + request.url });
+    }
     if (this.isBrowser && request.method === 'GET') {
 
       const { response, headers } = this.transferState.get<any>(makeStateKey(request.url), null) || {};

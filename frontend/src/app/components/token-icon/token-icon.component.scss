@@ -1,28 +1,29 @@
+:host { flex: none; }
 .token-icon-wrapper {
-  display: inline-block;
+  display: inline-flex;
   vertical-align: middle;
   position: relative;
+  overflow: hidden;
+  border-radius: 50%;
 
   .token-icon-image {
-    display: block;
-    border-radius: 50%;
+    position: absolute;
+    inset: 0;
     object-fit: cover;
+    opacity: 0;
+    &.ready { opacity: 1; }
   }
 
   .token-icon-fallback {
     display: flex;
+    width: 100%;
     align-items: center;
     justify-content: center;
-    border-radius: 50%;
     background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
     color: white;
     font-weight: bold;
-    text-transform: uppercase;
+    line-height: 1;
+    white-space: nowrap;
     user-select: none;
-
-    // Dark theme support
-    .theme-dark & {
-      background: linear-gradient(135deg, #4a5568 0%, #2d3748 100%);
-    }
   }
 }

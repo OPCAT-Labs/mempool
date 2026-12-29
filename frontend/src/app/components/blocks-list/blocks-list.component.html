@@ -1,137 +1,216 @@
 <app-indexing-progress *ngIf="!widget"></app-indexing-progress>
 
-<div class="container-xl" style="min-height: 335px" [ngClass]="{'widget': widget, 'full-height': !widget, 'legacy': !isMempoolModule}">
-  <div *ngIf="!widget" class="float-left" style="display: flex; width: 100%; align-items: center;">
+<section [class.widget]="widget" [class.container]="!widget" class="block-list">
+  <header *ngIf="!widget">
     <h1 i18n="master-page.blocks">Blocks</h1>
-    <app-svg-images name="blocks-2-3" style="width: 275px; max-width: 90%; margin-top: -10px"></app-svg-images>
-    <div *ngIf="!widget && isLoading" class="spinner-border" role="status"></div>
+    @if (blocksCount) {
+      <div class="page-anchor">
+        @if (page > 1) {
+          <span i18n="@@polish15.history.anchor">Pages from</span>
+          <strong>#{{ blocksCount - 1 }}</strong>
+          <a [routerLink]="['/blocks/1' | relativeUrl]" i18n="@@polish15.history.latest">Latest blocks</a>
+        } @else {
+          <span i18n>Latest height</span><strong>#{{ blocksCount - 1 }}</strong>
+        }
+      </div>
+      <form class="jump" (submit)="$event.preventDefault(); jump(target.value)">
+        <input #target type="text" inputmode="numeric" enterkeyhint="go" autocomplete="off"
+          placeholder="Block height" i18n-placeholder="@@polish15.history.target"
+          aria-label="Block height" i18n-aria-label="@@polish15.history.target"
+          [attr.aria-invalid]="!!jumpError" (input)="jumpError = null">
+        <button type="submit" i18n="@@polish15.history.locate">Locate</button>
+      </form>
+    }
+  </header>
+
+  @if (jumpError) {
+    <p class="jump-error" role="alert">
+      @if (jumpError === 'format') {
+        <span i18n="@@polish15.history.invalid">Enter a whole block height, e.g. #123.</span>
+      } @else if (jumpError === 'range') {
+        <span i18n="@@polish15.history.range">Above this page index. Maximum</span> #{{ blocksCount - 1 }}
+      } @else {
+        <span i18n="@@polish15.history.moved">The page has shifted. Locate the height again.</span>
+      }
+    </p>
+  }
+  @if (!widget && band.length) {
+    <section class="activity-band">
+      <div class="band-info">
+        <select class="band-metric" (keydown)="$event.stopPropagation()" #chartMetric [value]="metric" (change)="setMetric(chartMetric.value)"
+          aria-label="Page metric" i18n-aria-label="@@night.block.metric">
+          <option value="transactions" i18n="@@night.block.thisPage">User txs on this page</option>
+          <option value="bytes" i18n="@@night.block.volume">Size on this page</option>
+          <option value="fees" i18n="@@night.block.feeVolume">Fees on this page</option>
+        </select>
+        <strong class="band-total">{{ (bandTotal | number) ?? '—' }} <small>{{ unit }}</small></strong>
+        @if (missing) {
+          <span class="missing"><span i18n="@@polish15.history.missing">Missing</span> {{ missing }}/{{ band.length }}</span>
+        } @else if (bandTotal === null) {
+          <span class="missing" i18n="@@polish15.history.unavailable">Total unavailable</span>
+        }
+        @if (focusBlock) {
+          <b>#{{ focusBlock.height }} · {{ (valueOfBlock(focusBlock) | number) ?? '—' }} {{ unit }}</b>
+        } @else {
+          <b>#{{ band[0].height }} → #{{ band[band.length - 1].height }}</b>
+        }
+      </div>
+      <div class="spectrum">
+        @for (item of band; track item.id; let idx = $index) {
+          <a [routerLink]="['/block' | relativeUrl, item.id]" [state]="{data: {block: item}}"
+             [attr.aria-label]="'#' + item.height + ' · ' + (valueOfBlock(item) ?? '—') + ' ' + unit"
+             [class.located]="selectedHeight === item.height"
+             [class.paired]="item.id === sample[left]?.id || item.id === sample[right]?.id"
+             [class.reading]="focusBlock?.id === item.id" (keydown)="chartKey($event, idx)"
+             (focus)="focusBlock = item" (blur)="focusBlock = undefined"
+             (mouseenter)="focusBlock = item" (mouseleave)="focusBlock = undefined">
+            <i *ngIf="valueOfBlock(item) > 0" [style.height.%]="100 * valueOfBlock(item) / bandPeak"></i>
+            <small *ngIf="valueOfBlock(item) == null">—</small>
+            <span *ngIf="valueOfBlock(item) === 0" class="zero" aria-hidden="true"></span>
+          </a>
+        }
+      </div>
+    </section>
+  }
+
+  <div class="block-tools" *ngIf="!widget && band.length">
+    <label>
+      <span i18n="@@night.block.sort">Sort page by</span>
+      <select class="page-order" (keydown)="$event.stopPropagation()" #orderBy [value]="order" (change)="sortRows(orderBy.value)">
+        <option value="height" i18n="@@polish15.history.height">Height</option>
+        <option value="transactions" i18n="@@polish15.history.txs">User txs</option>
+        <option value="bytes" i18n="@@polish15.history.size">Size</option>
+        <option value="fees" i18n="@@polish15.history.fees">Fees</option>
+        <option value="rate" i18n="@@polish15.history.rate">Fee rate</option>
+      </select>
+    </label>
+    <button type="button" class="direction" (click)="toggleDirection()">
+      @if (ascending) {
+        ↑<span class="visually-hidden" i18n="@@polish15.history.descending">Sort descending</span>
+      } @else {
+        ↓<span class="visually-hidden" i18n="@@polish15.history.ascending">Sort ascending</span>
+      }
+    </button>
+    <button type="button" class="compare-toggle" *ngIf="band.length > 1"
+      [attr.aria-expanded]="!!sample.length" (click)="toggleCompare()"
+      i18n="@@polish15.history.compare">Compare</button>
+    <button class="export-list" type="button" (click)="exportRows()" aria-label="Export this page as CSV" i18n-aria-label="@@polish15.history.export">
+      <svg width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" fill="none" aria-hidden="true"><path d="M8 1v9m-4-4 4 4 4-4M2 10v4h12v-4"/></svg> CSV
+    </button>
   </div>
+  @if (sample.length) {
+    <div class="inspect-pair">
+      <div class="pair-values">
+        <select #base (keydown)="$event.stopPropagation()" [value]="sample[left].id" (change)="left = base.selectedIndex" aria-label="Base block" i18n-aria-label="@@night.block.base">
+          @for (item of sample; track item.id; let i = $index) { <option [selected]="i === left" [disabled]="i === right" [value]="item.id">#{{ item.height }}</option> }
+        </select>
+        <button class="swap-blocks" type="button" (click)="swapPair()" i18n-aria-label="@@night.block.swap" aria-label="Swap blocks">⇄</button>
+        <select #other (keydown)="$event.stopPropagation()" [value]="sample[right].id" (change)="right = other.selectedIndex" aria-label="Comparison block" i18n-aria-label="@@night.block.other">
+          @for (item of sample; track item.id; let i = $index) { <option [selected]="i === right" [disabled]="i === left" [value]="item.id">#{{ item.height }}</option> }
+        </select>
+      </div>
+      <div class="differences" aria-live="polite">
+        <span i18n="@@night.block.delta">Change from left to right</span>
+        <span title="Timestamp difference" i18n-title="@@polish15.history.interval"><strong class="compare-seconds">{{ sample[right].timestamp - sample[left].timestamp | number }}</strong> s</span>
+        <span><strong class="compare-tx">{{ (transactionChange | number) ?? '—' }}</strong> TX</span>
+        <span><strong>{{ sample[right].size - sample[left].size | number }}</strong> B</span>
+        <span><strong class="compare-fee">{{ (feeChange | number) ?? '—' }}</strong> sat</span>
+        <span><span i18n="@@polish15.history.gap">Height difference</span> <strong class="compare-gap">{{ sample[right].height - sample[left].height | number }}</strong></span>
+      </div>
+    </div>
+  }
 
-  <div class="clearfix"></div>
-
-  <div style="min-height: 295px">
-    <table class="table table-borderless">
+  <div class="list-panel">
+    <table [class.rate-view]="order === 'rate'" [class.size-view]="order === 'bytes'" [attr.aria-label]="widget ? 'Recent blocks' : 'Blocks'">
       <thead>
-        <th class="height text-left" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}" i18n="latest-blocks.height">Height</th>
-        <th *ngIf="isMempoolModule" class="pool text-left" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}" i18n="mining.pool-name"
-          i18n-ngbTooltip="mining.pool-name" ngbTooltip="Pool" placement="bottom" #miningpool [disableTooltip]="!isEllipsisActive(miningpool)">Pool</th>
-        <th class="timestamp" i18n="latest-blocks.timestamp" *ngIf="!widget" [class]="isMempoolModule ? '' : 'legacy'">Timestamp</th>
-        <th *ngIf="auditAvailable" class="health text-right" i18n="latest-blocks.health" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}"
-          i18n-ngbTooltip="latest-blocks.health" ngbTooltip="Health" placement="bottom" #health [disableTooltip]="!isEllipsisActive(health)">Health</th>
-        <th *ngIf="isMempoolModule" class="reward text-right" i18n="latest-blocks.reward" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}"
-          i18n-ngbTooltip="latest-blocks.reward" ngbTooltip="Reward" placement="bottom" #reward [disableTooltip]="!isEllipsisActive(reward)">Reward</th>
-        <th *ngIf="isMempoolModule && !auditAvailable || isMempoolModule && !widget" class="fees text-right" i18n="latest-blocks.fees" [class]="isMempoolModule ? '' : 'legacy'">Fees</th>
-        <th *ngIf="auditAvailable && !widget" class="fee-delta" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}"></th>
-        <th *ngIf="isMempoolModule" class="txs text-right" i18n="dashboard.txs" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}"
-          i18n-ngbTooltip="dashboard.txs" ngbTooltip="TXs" placement="bottom" #txs [disableTooltip]="!isEllipsisActive(txs)">TXs</th>
-        <th *ngIf="!isMempoolModule" class="txs text-right" i18n="dashboard.txs" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}">Transactions</th>
-        <th class="size" i18n="latest-blocks.size" *ngIf="!widget" [class]="isMempoolModule ? '' : 'legacy'">Size</th>
-      </thead>
-      <tbody *ngIf="blocks$ | async as blocks; else skeleton" [style]="isLoading ? 'opacity: 0.75' : ''">
-        <tr *ngFor="let block of blocks; let i= index; trackBy: trackByBlock">
-          <td class="height text-left" [class]="widget ? 'widget' : ''">
-            <a [routerLink]="['/block' | relativeUrl, block.id]" [state]="{ data: { block: block } }">{{ block.height }}</a>
-          </td>
-          <td  *ngIf="isMempoolModule" class="pool text-left" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}">
-            <div *ngIf="indexingAvailable" class="tooltip-custom">
-              <a class="clear-link" [routerLink]="['/mining/pool' | relativeUrl, block.extras.pool.slug]">
-                <img width="22" height="22" src="{{ block.extras.pool['logo'] }}"
-                  onError="this.onerror=null; this.src = '/resources/mining-pools/default.svg'" [alt]="'Logo of ' + block.extras.pool.name + ' mining pool'">
-                <span class="pool-name">{{ block.extras.pool.name }}</span>
-              </a>
-              <span *ngIf="!widget" class="tooltiptext badge badge-secondary scriptmessage">{{ block.extras.coinbaseRaw | hex2ascii }}</span>
-            </div>
-            <div *ngIf="!indexingAvailable" class="tooltip-custom">
-              <img width="22" height="22" src="{{ block.extras.pool['logo'] }}"
-                onError="this.src = '/resources/mining-pools/default.svg'" [alt]="'Logo of ' + block.extras.pool.name + ' mining pool'">
-              <span class="pool-name">{{ block.extras.pool.name }}</span>
-              <span *ngIf="!widget" class="tooltiptext badge badge-secondary scriptmessage">{{ block.extras.coinbaseRaw | hex2ascii }}</span>
-            </div>
-          </td>
-          <td class="timestamp" *ngIf="!widget" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}">
-            <app-timestamp [customFormat]="'yyyy-MM-dd HH:mm:ss'" [unixTime]="block.timestamp" [hideTimeSince]="true"></app-timestamp>
-          </td>
-          <td *ngIf="auditAvailable" class="health text-right" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}">
-            <a
-              *ngIf="block?.extras?.matchRate != null; else nullHealth"
-              class="health-badge badge"
-              [class.badge-success]="block.extras.matchRate >= 99"
-              [class.badge-warning]="block.extras.matchRate >= 75 && block.extras.matchRate < 99"
-              [class.badge-danger]="block.extras.matchRate < 75"
-              [routerLink]="block.extras.matchRate != null ? ['/block/' | relativeUrl, block.id] : null"
-              [state]="{ data: { block: block } }"
-            >{{ block.extras.matchRate }}%</a>
-            <ng-template #nullHealth>
-              <span class="health-badge badge badge-secondary" i18n="unknown">Unknown</span>
-            </ng-template>
-          </td>
-          <td *ngIf="isMempoolModule" class="reward text-right" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}">
-            <app-amount [satoshis]="block.extras.reward" [noFiat]="true" digitsInfo="1.2-2"></app-amount>
-          </td>
-          <td *ngIf="isMempoolModule && !auditAvailable || isMempoolModule && !widget" class="fees text-right" [class]="isMempoolModule ? '' : 'legacy'">
-            <app-amount [satoshis]="block.extras.totalFees" [noFiat]="true" digitsInfo="1.2-2"></app-amount>
-          </td>
-          <td *ngIf="auditAvailable" class="fee-delta" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}">
-            <span *ngIf="block.extras.feeDelta" class="difference" [class.positive]="block.extras.feeDelta >= 0" [class.negative]="block.extras.feeDelta < 0">
-              {{ block.extras.feeDelta > 0 ? '+' : '' }}{{ (block.extras.feeDelta * 100) | amountShortener: 2 }}%
-            </span>
-          </td>
-          <td class="txs text-right" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}">
-            {{ block.tx_count | number }}
-          </td>
-          <td class="size" *ngIf="!widget" [class]="isMempoolModule ? '' : 'legacy'">
-            <div class="progress">
-              <div class="progress-bar progress-mempool" role="progressbar"
-                [ngStyle]="{'width': (block.size / stateService.env.BLOCK_WEIGHT_UNITS)*100 + '%' }"></div>
-              <div class="progress-text" [innerHTML]="block.size | bytes: 2"></div>
-            </div>
-          </td>
+        <tr>
+          <th i18n="latest-blocks.height">Height</th>
+          <th class="date" *ngIf="!widget" i18n="latest-blocks.timestamp">Timestamp</th>
+          <th class="pool" i18n="mining.pool-name">Pool</th>
+          <th *ngIf="!widget" class="proof" i18n>Mining data</th>
+          <th class="numeric" i18n="@@opcat.userTxs">User txs</th>
+          <th class="numeric size" [class.active-size]="order === 'bytes'" *ngIf="!widget" i18n="latest-blocks.size">Size</th>
+          <th class="numeric fees" i18n="latest-blocks.fees">Fees</th>
+          <th class="numeric rate" [class.active-rate]="order === 'rate'" *ngIf="!widget" i18n>Fee rate</th>
+          <th class="numeric health" *ngIf="auditAvailable && !widget" i18n="latest-blocks.health">Health</th>
         </tr>
-      </tbody>
-      <ng-template #skeleton>
+      </thead>
+      @if (blocks$ | async; as blocks) {
         <tbody>
-          <tr *ngFor="let item of skeletonLines">
-            <td class="height text-left" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}">
-              <span class="skeleton-loader" style="max-width: 75px"></span>
-            </td>
-            <td *ngIf="isMempoolModule" class="pool text-left" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}">
-              <span class="skeleton-loader" style="max-width: 150px"></span>
-            </td>
-            <td class="timestamp" *ngIf="!widget" [class]="isMempoolModule ? '' : 'legacy'">
-              <span class="skeleton-loader" style="max-width: 150px"></span>
-            </td>
-            <td *ngIf="auditAvailable" class="health text-right" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}">
-              <span class="skeleton-loader" style="max-width: 75px"></span>
-            </td>
-            <td *ngIf="isMempoolModule" class="reward text-right" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}">
-              <span class="skeleton-loader" style="max-width: 75px"></span>
-            </td>
-            <td *ngIf="isMempoolModule && !auditAvailable || isMempoolModule && !widget" class="fees text-right" [class]="isMempoolModule ? '' : 'legacy'">
-              <span class="skeleton-loader" style="max-width: 75px"></span>
-            </td>
-            <td *ngIf="auditAvailable && !widget" class="fee-delta" [class]="isMempoolModule ? '' : 'legacy'">
-              <span class="skeleton-loader" style="max-width: 75px"></span>
-            </td>
-            <td class="txs text-right" [ngClass]="{'widget': widget, 'legacy': !isMempoolModule}">
-              <span class="skeleton-loader" style="max-width: 75px"></span>
-            </td>
-            <td class="size" *ngIf="!widget" [class]="isMempoolModule ? '' : 'legacy'">
-              <span class="skeleton-loader"></span>
-            </td>
+          @for (block of (widget ? blocks : ordered); track block.id) {
+            <tr [class.located]="block.height === selectedHeight"
+                (focusin)="focusBlock = block" (focusout)="focusBlock = undefined" [class.reading]="block.id === focusBlock?.id"
+                [class.paired]="block.id === sample[left]?.id || block.id === sample[right]?.id">
+              <td class="height">
+                <a [routerLink]="['/block' | relativeUrl, block.id]" [state]="{ data: { block: block } }"
+                  [title]="block.id">#{{ block.height }}</a>
+                <small *ngIf="!widget"><app-time kind="since" [time]="block.timestamp" [precision]="1" [fastRender]="true"></app-time></small>
+              </td>
+              <td class="date" *ngIf="!widget">
+                <app-timestamp customFormat="yyyy-MM-dd HH:mm:ss" [unixTime]="block.timestamp" [hideTimeSince]="true"></app-timestamp>
+              </td>
+              <td class="pool">
+                @if (indexingAvailable && block.extras?.pool?.slug && block.extras.pool.slug !== 'unknown') {
+                  <a [routerLink]="['/mining/pool' | relativeUrl, block.extras.pool.slug]">{{ block.extras.pool.name }}</a>
+                } @else {
+                  {{ block.extras?.pool?.name || '—' }}
+                }
+                <small *ngIf="!widget && parentCoinbase(block)">AuxPoW</small>
+              </td>
+              <td class="proof" *ngIf="!widget">
+                @if (parentCoinbase(block)) {
+                  <a class="auxpow" [routerLink]="['/block' | relativeUrl, block.id]" [state]="{ data: { block: block } }"
+                    [queryParams]="{showDetails: true}" fragment="details" i18n-title title="View parent coinbase script">AuxPoW</a>
+                } @else if (block.extras?.coinbaseRaw) {
+                  <a [routerLink]="['/block' | relativeUrl, block.id]" [state]="{ data: { block: block } }"
+                    [queryParams]="{showDetails: true}" fragment="details" i18n="@@opcat.rawScript">Raw script</a>
+                } @else {
+                  —
+                }
+              </td>
+              <td class="numeric">{{ (userTxCount(block) | number) ?? '—' }}</td>
+              <td class="numeric size" [class.active-size]="order === 'bytes'" *ngIf="!widget">{{ block.size | number }} <span>B</span></td>
+              <td class="numeric fees">
+                @if (blockFees(block) !== null) {
+                  {{ blockFees(block) | number }} <span>sat</span>
+                } @else {
+                  —
+                }
+              </td>
+              <td class="numeric rate" [class.active-rate]="order === 'rate'" *ngIf="!widget">
+                @if (block.size > 0 && blockFees(block) !== null) {
+                  @if (blockFees(block) > 0 && blockFees(block) / block.size < 0.000001) {
+                    &lt;0.000001
+                  } @else {
+                    {{ blockFees(block) / block.size | number:'1.0-6' }}
+                  }
+                  <span>sat/B</span>
+                } @else {
+                  —
+                }
+              </td>
+              <td class="numeric health" *ngIf="auditAvailable && !widget">
+                {{ block.extras?.matchRate != null ? block.extras.matchRate + '%' : '—' }}
+              </td>
+            </tr>
+          }
+        </tbody>
+      } @else {
+        <tbody aria-busy="true">
+          <tr *ngFor="let row of [1,2,3,4,5,6]">
+            <td colspan="9"><span class="skeleton-loader"></span></td>
           </tr>
         </tbody>
-      </ng-template>
+      }
     </table>
-
-    <ngb-pagination *ngIf="!widget" class="pagination-container float-right mt-2" [class]="isLoading ? 'disabled' : ''"
-      [collectionSize]="blocksCount" [rotate]="true" [maxSize]="maxSize" [pageSize]="15" [(page)]="page"
-      (pageChange)="pageChange(page)" [boundaryLinks]="true" [ellipses]="false">
-    </ngb-pagination>
-
-    <ng-template [ngIf]="!widget">
-      <div class="clearfix"></div>
-      <br>
-    </ng-template>
+    <div *ngIf="loadFailed" class="load-error" role="alert">
+      <span i18n>Couldn’t load blocks.</span>
+      <button type="button" class="btn btn-sm btn-outline-primary" (click)="retry$.next()" i18n>Retry</button>
+    </div>
   </div>
-  
-</div>
+
+  <ngb-pagination *ngIf="!widget && blocksCount" class="pagination-container"
+    [collectionSize]="blocksCount" [rotate]="true" [maxSize]="maxSize" [pageSize]="pageSize" [page]="page"
+    (pageChange)="pageChange($event)" [boundaryLinks]="true" [ellipses]="false">
+  </ngb-pagination>
+</section>
