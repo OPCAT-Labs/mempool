@@ -251,11 +251,27 @@ jobs:
           printf '%s\n' "${DEPLOY_KNOWN_HOSTS}" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
 
+      # Diagnose the deploy target without printing it (this repository's logs are public).
+      - name: Check deploy host reachability
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || 22 }}
+        run: |
+          if echo "$DEPLOY_HOST" | grep -Eq '^[0-9]+(\.[0-9]+){3}$'; then echo "DEPLOY_HOST kind: IPv4 address"; else echo "DEPLOY_HOST kind: hostname"; fi
+          IPS=$(getent ahostsv4 "$DEPLOY_HOST" | awk '{print $1}' | sort -u)
+          [ -n "$IPS" ] || { echo "❌ DEPLOY_HOST does not resolve"; exit 1; }
+          CF=no
+          for ip in $IPS; do
+            python3 -c "import ipaddress,sys,urllib.request; r=urllib.request.urlopen('https://www.cloudflare.com/ips-v4').read().decode().split(); sys.exit(0 if any(ipaddress.ip_address('$ip') in ipaddress.ip_network(n) for n in r) else 1)" && CF=yes
+          done
+          echo "Resolves to Cloudflare: $CF"
+          if nc -z -w 15 "$DEPLOY_HOST" "$DEPLOY_PORT"; then echo "✅ TCP port reachable"; else echo "❌ TCP port not reachable within 15s"; exit 1; fi
+
       - name: Upload deployment package
         run: |
           scp -i ~/.ssh/deploy_key \
             -P ${{ vars.DEPLOY_PORT || 22 }} \
-            -o UserKnownHostsFile=~/.ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            -o UserKnownHostsFile=~/.ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 \
             deployment.tar.gz ${{ vars.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/tmp/
 
       - name: Deploy to server
@@ -287,7 +303,7 @@ jobs:
         run: |
           ssh -i ~/.ssh/deploy_key \
             -p ${{ vars.DEPLOY_PORT || 22 }} \
-            -o UserKnownHostsFile=~/.ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            -o UserKnownHostsFile=~/.ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 \
             ${{ vars.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
             env DEPLOY_DIR="$DEPLOY_DIR" \
                 BACKEND_PORT="$BACKEND_PORT" \
